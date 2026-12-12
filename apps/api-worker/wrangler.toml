@@ -1,18 +1,43 @@
-# ContentPlanz API — Cloudflare Worker (Fase 2 migrasi, 12 Des 2026)
-# JANGAN deploy sebelum cutover disetujui Ferry. Produksi tetap Vercel+GAS.
+# ContentPlanz API — Cloudflare Worker (Fase 2-3 migrasi, 12 Des 2026)
+# Produksi tetap Vercel+GAS sampai cutover disetujui Ferry.
+# Staging: `wrangler deploy --env staging` (tanpa cron, workers.dev).
+# Produksi nanti: `wrangler deploy` + route contentplanz.cv saat cutover.
 name = "contentplanz-api"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
+# Frontend statis apps/web disajikan Worker yang sama; rute API dan
+# /health selalu masuk Worker dulu.
+[assets]
+directory = "../web"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/health"]
+
 # Dispatcher publish terjadwal: tiap jam pada menit 0 (Asia/Jakarta = UTC+7,
 # jadi jam dinding WIB selalu menit 0 juga). Handler scheduled() di
 # src/index.js memanggil dispatcher yang sama dengan endpoint manual.
+# HANYA di produksi; staging sengaja tanpa cron supaya tidak dobel
+# publish dengan produksi lama.
 [triggers]
 crons = ["0 * * * *"]
 
 [vars]
-# Nilai non-rahasia saja. Secret diisi via `wrangler secret put` saat
-# cutover, tidak pernah ditulis di repo. Daftar lengkap: README.md.
+# Nilai non-rahasia saja. Secret diisi via dashboard Cloudflare /
+# `wrangler secret put`, tidak pernah ditulis di repo. Daftar: README.md.
+SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
+GEMINI_MODEL = "gemini-3.5-flash"
+
+# --- Staging (workers.dev, tanpa cron) ---
+[env.staging]
+name = "contentplanz-api-staging"
+workers_dev = true
+
+[env.staging.assets]
+directory = "../web"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/health"]
+
+[env.staging.vars]
 SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
 GEMINI_MODEL = "gemini-3.5-flash"

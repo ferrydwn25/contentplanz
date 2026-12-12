@@ -129,6 +129,11 @@ export default {
         return jsonResponse(fail(err && err.message ? err.message : err), 500);
       }
     }
+    // Selain rute API: sajikan frontend statis (apps/web) dari binding
+    // ASSETS bila ada, supaya satu Worker melayani dashboard + API.
+    if (env.ASSETS && typeof env.ASSETS.fetch === "function") {
+      return env.ASSETS.fetch(request);
+    }
     return jsonResponse(fail("Rute tidak dikenal: " + path), 404);
   },
 
