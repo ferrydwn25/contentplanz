@@ -31,6 +31,7 @@ GEMINI_MODEL = "gemini-3.5-flash"
 PUBLIC_BASE_URL = "https://contentplanz.cv"
 META_APP_ID = "2212971729635065"
 META_IG_CONFIG_ID = "1679390790505337"
+GAS_EXEC_URL = "https://script.google.com/macros/s/AKfycbwMPredEK3f71A_F8laeKLMpp9Z0s5vVfqfCRtq0olaOIQm4XZW-WKf9wVfE7YK0v_Hdw/exec"
 
 # --- Staging (workers.dev, tanpa cron) ---
 [env.staging]
@@ -49,3 +50,4 @@ GEMINI_MODEL = "gemini-3.5-flash"
 PUBLIC_BASE_URL = "https://contentplanz-api-staging.ferrydwn25.workers.dev"
 META_APP_ID = "2212971729635065"
 META_IG_CONFIG_ID = "1679390790505337"
+GAS_EXEC_URL = "https://script.google.com/macros/s/AKfycbwMPredEK3f71A_F8laeKLMpp9Z0s5vVfqfCRtq0olaOIQm4XZW-WKf9wVfE7YK0v_Hdw/exec"

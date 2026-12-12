@@ -56,7 +56,8 @@ RPC Postgres di `supabase/migrations/0002_rpc.sql` (sudah diterapkan):
 
 67 action POST + 14 action GET GAS = 81 nama lama. Hasilnya:
 **75 terimplementasi penuh, 3 stub jujur, 3 sengaja tidak diport**,
-ditambah 1 action baru (`get_profile`). Total terdaftar di router: 79.
+ditambah 2 action baru (`get_profile`, `import_oauth_tokens_from_gas`).
+Total terdaftar di router: 80.
 Tidak ada action yang hilang diam-diam.
 
 ### Terimplementasi (75)
@@ -95,7 +96,9 @@ AI: `ai_caption`, `ai_chat`, `ai_improve`, `ai_list_conversations`,
 
 BestTime: `get_best_time`, `save_content_metrics`*.
 
-Baru: `get_profile` (profil dari tabel `profiles`); mode
+Baru: `get_profile` (profil dari tabel `profiles`),
+`import_oauth_tokens_from_gas`* (impor token dari GAS, lihat bawah);
+mode
 `sync_metrics` di social-sync (direncanakan BestTime.gs, belum pernah
 ada di lama).
 
@@ -115,7 +118,9 @@ ada di lama).
 ## Env yang harus diisi saat cutover (nama saja)
 
 Di `wrangler.toml` `[vars]` (non-rahasia, sudah terisi): `SUPABASE_URL`,
-`GEMINI_MODEL`.
+`SUPABASE_PUBLISHABLE_KEY`, `GEMINI_MODEL`, `PUBLIC_BASE_URL`,
+`META_APP_ID`, `META_IG_CONFIG_ID`, `GAS_EXEC_URL` (exec GAS v17,
+untuk impor token saat cutover).
 
 Secret via `wrangler secret put` (belum ada nilainya di repo):
 
@@ -131,6 +136,30 @@ Secret via `wrangler secret put` (belum ada nilainya di repo):
 | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | TikTok OAuth + publish push_by_file |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | YouTube OAuth + refresh token (tidak ada di GAS live, harus disiapkan) |
 | `APIFY_API_TOKEN` | riset Apify |
+| `GAS_API_SECRET` | impor token OAuth dari GAS produksi (`import_oauth_tokens_from_gas`); nilai sama dengan Script Property GAS, diisi Ferry sebagai Secret |
+
+## Impor token OAuth dari GAS (cutover)
+
+Token produksi hidup di Script Properties GAS. Action server-only
+`import_oauth_tokens_from_gas` memindahkannya server-ke-server ke
+tabel `oauth_tokens` tanpa nilai token lewat chat/log/file/respons:
+
+1. Ferry mengisi `GAS_API_SECRET` sebagai Secret di Worker (staging
+   dulu untuk uji, lalu produksi). `GAS_EXEC_URL` sudah ada di vars.
+2. Panggil `POST /api {action:"import_oauth_tokens_from_gas"}` dengan
+   header `x-api-secret`. Worker mengambil
+   `GET <GAS_EXEC_URL>?api=oauth_tokens&secret=...` (kontrak GAS v17),
+   memetakan per `conn_id`, lalu brand+platform+`platform_user_id`,
+   legacy tanpa user id hanya bila kandidat tunggal.
+3. Respons hanya hitungan (`received/mapped/imported/unmapped_count/
+   skipped_*`) + daftar `unmapped` berisi brand/platform/userId/alasan.
+   Yang ambigu tidak ditebak: hubungkan ulang manual akun itu.
+4. Idempoten, aman dijalankan ulang. Baris `oauth_tokens` yang lebih
+   baru dari awal impor tidak ditimpa; token kosong dari GAS tidak
+   menimpa nilai lama.
+5. Urutan cutover: sinkronisasi data final, impor token, verifikasi
+   badge koneksi hijau di staging, baru DNS + cron dialihkan dan
+   GAS/Vercel dimatikan setelah masa soak.
 
 Opsional: `SUPABASE_STORAGE_BUCKET` (upload_asset ke Storage; bucket
 diasumsikan public), `TIKTOK_PRIVACY_LEVEL` (default SELF_ONLY sampai

@@ -20,6 +20,7 @@ import { actions as publishActions } from "./actions/publish.js";
 import { actions as oauthActions } from "./actions/oauth.js";
 import { actions as aiActions } from "./actions/ai.js";
 import { actions as bestTimeActions } from "./actions/besttime.js";
+import { actions as tokenImportActions } from "./actions/token-import.js";
 
 export const ACTIONS = {
   ...dataActions,
@@ -29,6 +30,7 @@ export const ACTIONS = {
   ...oauthActions,
   ...aiActions,
   ...bestTimeActions,
+  ...tokenImportActions,
 };
 
 /** Hanya server-ke-server (worker video besar, dispatcher, internal). */
@@ -45,6 +47,7 @@ export const SERVER_ONLY = new Set([
   "mark_published_by_cron",
   "save_oauth_connection",
   "save_content_metrics",
+  "import_oauth_tokens_from_gas",
 ]);
 
 /** Sengaja tidak diport; alasannya jelas, bukan hilang diam-diam. */
