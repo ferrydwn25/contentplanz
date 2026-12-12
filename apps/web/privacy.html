@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+  privacy-next.html — versi Kebijakan Privasi untuk arsitektur baru
+  (Cloudflare + Supabase), dibuat Fase 3 migrasi 12 Des 2026.
+  BELUM berlaku: produksi lama (Vercel + Google Sheets/GAS) masih jalan,
+  jadi privacy.html lama tidak diubah supaya halaman legal produksi
+  tidak berbohong. Saat cutover: ganti isi privacy.html dengan file ini
+  (atau rename), lalu hapus file ini. Lihat README.md di folder ini.
+-->
 <html lang="id">
 <head>
 <meta charset="UTF-8">
@@ -32,7 +40,7 @@
   </div>
 </header>
 <main>
-  <p class="meta">Terakhir diperbarui: 4 Desember 2026. Kebijakan ini menjelaskan data apa yang dikumpulkan ContentPlanz, bagaimana data itu digunakan, dan hak Anda atas data Anda.</p>
+  <p class="meta">Terakhir diperbarui: 12 Desember 2026. Kebijakan ini menjelaskan data apa yang dikumpulkan ContentPlanz, bagaimana data itu digunakan, dan hak Anda atas data Anda.</p>
 
   <h2>1. Siapa kami</h2>
   <p>ContentPlanz adalah aplikasi perencanaan dan pengelolaan media sosial yang dioperasikan oleh Ferry Dwi Nurrochman (FullCircle Digital), Indonesia. Aplikasi ini membantu pengguna merencanakan konten, menjadwalkan dan menerbitkan postingan, memantau analitik, serta mengelola balasan di akun media sosial mereka.</p>
@@ -40,9 +48,9 @@
   <h2>2. Data yang kami kumpulkan</h2>
   <p>Kami hanya mengumpulkan data yang diperlukan agar aplikasi dapat berjalan:</p>
   <ul>
-    <li><strong>Data akun:</strong> nama dan alamat email yang Anda daftarkan. Kata sandi tidak pernah disimpan dalam bentuk teks biasa; kata sandi disimpan sebagai hash dengan garam (salted hash).</li>
+    <li><strong>Data akun:</strong> nama dan alamat email yang Anda daftarkan. Kata sandi tidak pernah disimpan dalam bentuk teks biasa; autentikasi dikelola oleh Supabase Auth dan kata sandi disimpan dalam bentuk hash.</li>
     <li><strong>Konten yang Anda buat:</strong> draf postingan, caption, jadwal, media yang Anda unggah, serta pengaturan merek dan kalender konten Anda.</li>
-    <li><strong>Akun media sosial yang Anda hubungkan:</strong> saat Anda menghubungkan Instagram, Threads, TikTok, YouTube, atau Facebook melalui login resmi (OAuth) masing-masing platform, kami menerima token akses dari platform tersebut. Token disimpan di sisi server (Google Apps Script Script Properties), bukan sebagai teks biasa di database.</li>
+    <li><strong>Akun media sosial yang Anda hubungkan:</strong> saat Anda menghubungkan Instagram, Threads, TikTok, YouTube, atau Facebook melalui login resmi (OAuth) masing-masing platform, kami menerima token akses dari platform tersebut. Token disimpan di sisi server pada tabel khusus yang hanya dapat diakses server (dilindungi row-level security), tidak pernah ditampilkan di aplikasi dan tidak dapat dibaca dari sisi klien.</li>
     <li><strong>Data penggunaan:</strong> statistik dan analitik dari akun media sosial yang Anda hubungkan, yang ditampilkan kembali kepada Anda di dalam aplikasi.</li>
   </ul>
 
@@ -60,12 +68,12 @@
   <p>Data Anda hanya dibagikan sejauh diperlukan untuk menjalankan aplikasi:</p>
   <ul>
     <li><strong>Platform media sosial yang Anda hubungkan</strong> (Meta/Instagram/Threads, TikTok, Google/YouTube): hanya data yang diperlukan untuk tindakan yang Anda minta, misalnya menerbitkan postingan atau mengambil analitik.</li>
-    <li><strong>Penyedia infrastruktur:</strong> Vercel (hosting aplikasi) dan Google Sheets serta Google Apps Script (database dan backend aplikasi).</li>
+    <li><strong>Penyedia infrastruktur:</strong> Cloudflare (hosting aplikasi dan API) dan Supabase (database dan autentikasi pengguna).</li>
   </ul>
   <p>Kami tidak membagikan data Anda kepada pengiklan atau pihak ketiga lain untuk tujuan pemasaran.</p>
 
   <h2>5. Penyimpanan dan keamanan</h2>
-  <p>Data akun dan konten disimpan di Google Sheets sebagai database aplikasi, dengan token akses pihak ketiga disimpan terpisah di sisi server (Script Properties) dan tidak pernah ditampilkan sebagai teks biasa. Kata sandi disimpan dalam bentuk hash. Meskipun demikian, tidak ada sistem yang sepenuhnya kebal terhadap risiko; bila terjadi insiden keamanan yang memengaruhi data Anda, kami akan memberitahukan Anda melalui email yang terdaftar.</p>
+  <p>Data akun dan konten disimpan di database Supabase (PostgreSQL) dengan row-level security, dengan token akses pihak ketiga disimpan terpisah pada tabel yang hanya dapat diakses server dan tidak pernah ditampilkan sebagai teks biasa. Kata sandi dikelola Supabase Auth dalam bentuk hash. Meskipun demikian, tidak ada sistem yang sepenuhnya kebal terhadap risiko; bila terjadi insiden keamanan yang memengaruhi data Anda, kami akan memberitahukan Anda melalui email yang terdaftar.</p>
 
   <h2>6. Penyimpanan data dan penghapusan</h2>
   <p>Data Anda disimpan selama akun Anda aktif. Anda dapat memutuskan hubungan akun media sosial kapan saja dari dalam aplikasi; pemutusan akan mencabut akses aplikasi ke akun tersebut. Untuk menghapus akun ContentPlanz beserta seluruh data Anda, hubungi kami melalui email di bawah ini dan kami akan memproses penghapusan tersebut.</p>
