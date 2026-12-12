@@ -60,15 +60,16 @@ export const NOT_PORTED = {
 
 export async function buildContext(env, request, body = {}) {
   const db = makeDb(env);
+  const authHeader = request.headers.get("authorization") || "";
+  const bearer = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
   const secret =
-    request.headers.get("x-api-secret") || body.secret || "";
+    request.headers.get("x-api-secret") || bearer || body.secret || "";
   if (env.WORKER_API_SECRET && timingSafeEqual(secret, env.WORKER_API_SECRET)) {
     return { env, db, user: null, authType: "server", request };
   }
-  const auth = request.headers.get("authorization") || "";
-  const jwt = auth.toLowerCase().startsWith("bearer ")
-    ? auth.slice(7).trim()
-    : body.session_token || "";
+  const jwt = bearer || body.session_token || "";
   const user = jwt ? await verifyUser(env, jwt) : null;
   return { env, db, user, authType: user ? "user" : "none", request };
 }
