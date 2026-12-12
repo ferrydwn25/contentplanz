@@ -78,3 +78,40 @@
 - D (Auth, Inbox, Projects, AiAgent): SELESAI, tersimpan.
 - E (Script Properties, deployment, dead code): SELESAI, di gas-live-properties.md.
 - Total tersimpan: 11 dari 13 file (Config, BleamFeatures, YouTubePublish, BestTime, Setup, Database, Media, Auth, Inbox, Projects, AiAgent).
+
+## Pemulihan v17 — 12 Des 2026
+
+Ke-15 fungsi yang hilang dari HEAD PULIH SEMUA dari v17 (read-only,
+histori proyek), tersimpan di gas-v17/ dan lolos node --check:
+- BleamFeatures.gs v17 (506 baris, 24 fungsi): getBrandContext 113-122,
+  saveBrandContext 124-140, learnBrandStyle 142-149 (stub, jujur gagal),
+  generateAIContent 153-190, publishContent 271-292 (TikTok via GAS
+  belum diimplementasikan; Meta/Threads -> publishToMeta_, YouTube ->
+  publishToYouTube_), getUnifiedInbox 456-461, getNotifications 468-472,
+  getCampaigns 491-493, saveCampaign 495-506.
+  -> gas-v17/BleamFeatures-v17-functions.gs
+- YouTubePublish.gs v17: markPublishResult 151-190 (attempts>=5 Failed,
+  backoff Retry 5/15/30/60 menit), getYouTubeSource 200-222 (<=100MB
+  base64, >100MB mode large), claimLargeUpload 290-313 (klaim basi
+  >60 menit), markLargeUpload 321-338, markUploadProgress 349-375.
+  -> gas-v17/YouTubePublish-v17-functions.gs
+- validateSecret di Config.gs v17 baris 136-138 (perbandingan
+  waktu-konstan lawan GAS_API_SECRET).
+- Router v17 baris 235 TERKONFIRMASI memanggil computeBestTime_
+  (dengan garis bawah). Typo hanya di HEAD.
+- Config.gs v17 tersimpan di gas-v17/Config-v17.gs: SHEET_NAMES punya
+  contentMetrics: 'CONTENT_METRICS' (HEAD tidak punya). SHEET_HEADERS
+  v17 tetap usang lawan sheet live (CONTENTS 35 vs 40 kolom;
+  CONTENT_METRICS 17 vs 14; BRAND_CONTEXT 4 kolom brand/context/
+  updated_by/updated_at). Skema Supabase tetap dari HEADERS.md live.
+  CATATAN FIDELITAS: browser menghitung 168 baris di editor v17,
+  salinan tersimpan 147 baris — kemungkinan baris kosong terlipat saat
+  transkripsi. Isi substantif (nama, header, fungsi) terverifikasi
+  silang lewat inventaris + Find; jangan klaim verbatim baris-per-baris
+  untuk Config.
+- Kolom kode-saja yang dirujuk v17 tapi tidak ada di header live:
+  brand_context.context_json (dipakai get/saveBrandContext),
+  contents.tiktok_account_id / youtube_account_id /
+  instagram_account_id (dipakai publishContent). Keputusan skema:
+  context_json ditambah sebagai jsonb; kolom account per platform
+  belum ditambah, menunggu keputusan apakah nyata dipakai produksi.
