@@ -18,7 +18,7 @@
     global.CONTENTPLANZ_CONFIG = {
         apiBase: '/api',
         supabaseUrl: 'https://yumfgbrdfdmtnpkmtjmo.supabase.co',
-        supabasePublishableKey: ''
+        supabasePublishableKey: 'sb_publishable_x8pp9-22eVsQBxL6bkJ7wA_l1tRAgtb'
     };
 
     /* Gabung apiBase + path endpoint. apiUrl('/publish') -> '/api/publish'
