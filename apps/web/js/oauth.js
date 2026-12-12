@@ -23,7 +23,7 @@
             const targetBrand = brandName || (state.activeBrand === 'ALL'
                 ? (state.brands[0] ? state.brands[0].brand_name : 'Bacon Files')
                 : state.activeBrand);
-            window.location.href = `/api/oauth?action=connect&platform=${encodeURIComponent(platform)}&brand=${encodeURIComponent(targetBrand)}`;
+            window.location.href = apiUrl(`/oauth?action=connect&platform=${encodeURIComponent(platform)}&brand=${encodeURIComponent(targetBrand)}`);
         }
 
         /* =====================================================================

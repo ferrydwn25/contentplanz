@@ -219,7 +219,7 @@ function projectCardElement(t) {
             dueHtml +
         '</div>' +
         '<div class="flex flex-wrap items-center gap-2 mt-2">' +
-            '<span class="text-[11px] text-gray-500">' + (t.linked_content_ids ? t.linked_content_ids.length : 0) + ' postingan tertaut</span>' +
+            '<span class="text-[11px] text-gray-500">' + asIdArray(t.linked_content_ids).length + ' postingan tertaut</span>' +
             '<span class="text-[11px] text-gray-500">' + comments.length + ' komentar</span>' +
             '<span class="text-[11px] font-semibold text-gray-400">' + esc(t.brand_name || '') + '</span>' +
         '</div>' +
@@ -377,7 +377,7 @@ function closeProjectTaskDetail() {
 function renderProjectDetailLinks(task) {
     const box = document.getElementById('projects-detail-links');
     if (!box) return;
-    const links = task.linked_content_ids || [];
+    const links = asIdArray(task.linked_content_ids);
     let html = '';
     if (links.length === 0) {
         html = '<p class="text-xs text-gray-400">Belum ada postingan tertaut.</p>';

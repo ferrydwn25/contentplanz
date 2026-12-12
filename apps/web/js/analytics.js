@@ -138,9 +138,9 @@
                 const rec = {
                     title: title,
                     views: anNum(m.views),
-                    likes: m.likes !== undefined && m.likes !== '' ? anNum(m.likes) : null,
-                    comments: m.comments !== undefined && m.comments !== '' ? anNum(m.comments) : null,
-                    shares: m.shares !== undefined && m.shares !== '' ? anNum(m.shares) : null,
+                    likes: m.likes !== undefined && m.likes !== null && m.likes !== '' ? anNum(m.likes) : null,
+                    comments: m.comments !== undefined && m.comments !== null && m.comments !== '' ? anNum(m.comments) : null,
+                    shares: m.shares !== undefined && m.shares !== null && m.shares !== '' ? anNum(m.shares) : null,
                     source: 'sheet'
                 };
                 if (key) byId[key] = rec;
@@ -201,9 +201,10 @@
             const rows = anSheetRows(state.accountMetrics, platform);
             const demoRow = rows.find(r => r.age_groups || r.gender_split || r.top_locations || r.demographics_json);
             if (!demoRow) return null;
-            try {
-                if (demoRow.demographics_json) return JSON.parse(demoRow.demographics_json);
-            } catch (e) { /* JSON rusak -> perlakukan sebagai tidak ada */ }
+            if (demoRow.demographics_json) {
+                const demo = asJsonObject(demoRow.demographics_json);
+                if (Object.keys(demo).length > 0) return demo;
+            }
             return null;
         }
 
@@ -222,7 +223,8 @@
             if (btn) { btn.innerText = "Menarik Data API..."; btn.disabled = true; }
 
             try {
-                const res = await fetch(`/api/social-sync?mode=analytics&brand=${encodeURIComponent(state.activeBrand)}`, { signal: _analyticsAbort.signal });
+                await ensureFreshSession();
+                const res = await fetch(apiUrl(`/social-sync?mode=analytics&brand=${encodeURIComponent(state.activeBrand)}`), { headers: authHeaders(), signal: _analyticsAbort.signal });
                 const json = await safeJsonResponse(res);
                 if (json.success) {
                     state.liveAnalytics = json.summary;
@@ -429,7 +431,7 @@
                     ? 'Tab ACCOUNT_METRICS masih kosong — belum ada snapshot followers yang tersimpan, jadi belum ada deret waktu untuk digambar.'
                     : 'Belum ada deret waktu followers untuk platform ini di ACCOUNT_METRICS (butuh minimal 2 snapshot bertanggal; kolom tanggal yang dikenali: metric_date, date, recorded_date, recorded_at, created_at, updated_at).';
                 wrap.innerHTML = `<div class="an-empty">${esc(why)}</div>`;
-                if (note) note.innerText = 'Sumber: ACCOUNT_METRICS (Sheet) — snapshot followers akun terhubung.';
+                if (note) note.innerText = 'Sumber: ACCOUNT_METRICS (database) — snapshot followers akun terhubung.';
                 return;
             }
             const max = Math.max.apply(null, series.map(p => p.followers));
@@ -448,7 +450,7 @@
                 </div>`;
             if (note) {
                 const sign = delta > 0 ? '+' : '';
-                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: ACCOUNT_METRICS (Sheet), ${series.length} snapshot.`;
+                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: ACCOUNT_METRICS (database), ${series.length} snapshot.`;
             }
         }
 
@@ -475,7 +477,7 @@
             `).join('');
             if (note) {
                 note.innerText = 'Sumber: API resmi ' + platform + ' (live) untuk views/interaksi/ER'
-                    + ' — likes & komentar terpisah tampil bila barisnya ada di CONTENT_METRICS (tanda "–" = belum ada di Sheet).'
+                    + ' — likes & komentar terpisah tampil bila barisnya ada di CONTENT_METRICS (tanda "–" = belum ada di database).'
                     + ' Retensi adalah estimasi dari ER, bukan data retensi asli platform.';
             }
         }

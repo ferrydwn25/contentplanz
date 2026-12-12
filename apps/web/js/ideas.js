@@ -187,7 +187,8 @@
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), IDEAS_HEALTH_TIMEOUT_MS);
             try {
-                const res = await fetch('/api/apify', { signal: ctrl.signal });
+                await ensureFreshSession();
+                const res = await fetch(apiUrl('/apify'), { headers: authHeaders(), signal: ctrl.signal });
                 const json = await safeJsonResponse(res);
                 if (seq !== _ideasHealthSeq) return; /* sudah ada cek baru */
                 ideasState.apifyConnected = !!(json && json.success && json.apifyConnected);
@@ -274,9 +275,10 @@
 
             const starts = await Promise.all(platforms.map(async (pid) => {
                 try {
-                    const res = await fetch('/api/apify', {
+                    await ensureFreshSession();
+                    const res = await fetch(apiUrl('/apify'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: authHeaders({ 'Content-Type': 'application/json' }),
                         body: JSON.stringify({ platform: pid, query: query, days: ideasState.days }),
                     });
                     const json = await safeJsonResponse(res);
@@ -319,7 +321,8 @@
             const polls = await Promise.all(running.map(async (pid) => {
                 const run = ideasState.runs[pid];
                 try {
-                    const res = await fetch('/api/apify?runId=' + encodeURIComponent(run.runId) + '&days=' + ideasState.days + '&platform=' + encodeURIComponent(pid));
+                    await ensureFreshSession();
+                    const res = await fetch(apiUrl('/apify?runId=' + encodeURIComponent(run.runId) + '&days=' + ideasState.days + '&platform=' + encodeURIComponent(pid)), { headers: authHeaders() });
                     const json = await safeJsonResponse(res);
                     if (json && json.success && json.status === 'SUCCEEDED') {
                         return { pid: pid, status: 'SUCCEEDED', items: Array.isArray(json.items) ? json.items : [], error: '' };

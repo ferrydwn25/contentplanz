@@ -1,8 +1,10 @@
 // ContentPlan — js/core.js
 // Dipecah dari public/index.html baris 541-751. Script klasik (bukan ES module)
 // supaya fungsi global tetap bisa dipanggil inline onclick di index.html.
-// LOGIN (2026-11-27): apiGet/apiPost mengirim session_token; bootstrap
-// hanya jalan setelah login (gate di DOMContentLoaded, lihat auth.js).
+// LOGIN (Fase 3 migrasi, 2026-12-12): apiGet/apiPost membawa JWT
+// Supabase Auth (Authorization: Bearer, lihat auth.js) ke API Worker;
+// bootstrap hanya jalan setelah login (gate di DOMContentLoaded).
+// Basis API dari js/config.js (apiUrl).
         const ALL_VIEWS = ['calendar', 'feeds', 'swipe', 'composer', 'inbox', 'analytics', 'ideas', 'assets', 'brandcontext', 'settings'];
         /* Kalender membuka bulan BERJALAN (waktu lokal) — sebelumnya
          * calYear/calMonth di-hardcode November 2026. */
@@ -71,12 +73,13 @@
             const controller = timeoutMs > 0 ? new AbortController() : null;
             const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
             try {
-                /* LOGIN: kirim session_token di setiap panggilan. */
-                const token = getSessionToken();
-                const url = token
-                    ? `/api/gas-proxy?api=${encodeURIComponent(endpoint)}&session_token=${encodeURIComponent(token)}`
-                    : `/api/gas-proxy?api=${encodeURIComponent(endpoint)}`;
-                const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+                /* LOGIN: JWT Supabase Auth di setiap panggilan. */
+                await ensureFreshSession();
+                const url = apiUrl(`/gas-proxy?api=${encodeURIComponent(endpoint)}`);
+                const res = await fetch(url, {
+                    headers: authHeaders(),
+                    signal: controller ? controller.signal : undefined
+                });
                 return await safeJsonResponse(res);
             } catch (err) {
                 if (err && err.name === 'AbortError') return { success: false, error: 'timeout' };
@@ -88,11 +91,12 @@
 
         async function apiPost(action, bodyObj = {}) {
             try {
-                const res = await fetch('/api/gas-proxy', {
+                /* LOGIN: JWT Supabase Auth di setiap panggilan. */
+                await ensureFreshSession();
+                const res = await fetch(apiUrl('/gas-proxy'), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    /* LOGIN: kirim session_token di setiap panggilan. */
-                    body: JSON.stringify({ action, ...bodyObj, session_token: getSessionToken() })
+                    headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ action, ...bodyObj })
                 });
                 return await safeJsonResponse(res);
             } catch (err) {
@@ -172,7 +176,7 @@
         document.addEventListener("DOMContentLoaded", async () => {
             const params = new URLSearchParams(window.location.search);
             if (params.get('code') && params.get('state')) {
-                window.location.href = `/api/oauth?code=${encodeURIComponent(params.get('code'))}&state=${encodeURIComponent(params.get('state'))}`;
+                window.location.href = apiUrl(`/oauth?code=${encodeURIComponent(params.get('code'))}&state=${encodeURIComponent(params.get('state'))}`);
                 return;
             }
             if (params.get('oauth_success')) {
@@ -187,9 +191,12 @@
                 banner.classList.remove('hidden');
                 window.history.replaceState({}, document.title, "/");
             }
-            /* LOGIN (2026-11-27): tidak ada data yang dimuat sebelum login.
+            /* LOGIN (Fase 3 migrasi): tautan undangan/reset kata sandi
+             * Supabase Auth ditangani dulu (form atur kata sandi baru).
+             * Selain itu tidak ada data yang dimuat sebelum login;
              * showApp() memanggil navigate('calendar') + bootstrapApp(),
              * yang me-render semua view lewat refreshAllViews(). */
+            if (checkAuthHash()) return;
             const username = await validateSession();
             if (username) { showApp(username); }
             else { showLogin(); }
@@ -209,7 +216,7 @@
             const retryBtn = document.getElementById('sync-retry-btn');
             if (stateName === 'syncing') {
                 if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500 sync-pulse';
-                if (statusText) statusText.innerText = 'Menyinkronkan Sheets...';
+                if (statusText) statusText.innerText = 'Menyinkronkan data...';
                 if (retryBtn) retryBtn.classList.add('hidden');
             } else if (stateName === 'done') {
                 if (dot) dot.className = 'w-2 h-2 rounded-full bg-green-500';
@@ -255,13 +262,12 @@
              * per konten tidak punya data. */
             state.accountMetrics = res.accountMetrics || [];
             state.contentMetrics = res.metrics || res.contentMetrics || [];
-            /* P2: urutan feed tersimpan (FEED_LAYOUT) — ordered_ids bisa
-             * string JSON atau array; kunci per brand+platform. */
+            /* P2: urutan feed tersimpan (FEED_LAYOUT) — ordered_ids kini
+             * array jsonb asli (dulu string JSON); kunci per brand+platform. */
             state.feedOrders = {};
             (res.feedOrders || []).forEach(r => {
-                let ids = [];
-                try { ids = typeof r.ordered_ids === 'string' ? JSON.parse(r.ordered_ids || '[]') : (r.ordered_ids || []); } catch (e) { ids = []; }
-                if (Array.isArray(ids) && ids.length > 0) state.feedOrders[r.brand_name + '|' + r.platform] = ids.map(String);
+                const ids = asIdArray(r.ordered_ids);
+                if (ids.length > 0) state.feedOrders[r.brand_name + '|' + r.platform] = ids;
             });
             if (typeof applyFeedOrder === 'function') applyFeedOrder();
 

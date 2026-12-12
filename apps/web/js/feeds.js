@@ -145,7 +145,8 @@
             if (btn) { btn.innerText = "Menarik Feeds..."; btn.disabled = true; }
 
             try {
-                const res = await fetch(`/api/social-sync?mode=feeds&brand=${encodeURIComponent(state.activeBrand)}&platform=${encodeURIComponent(state.feedPlatform)}`, { signal: _feedsAbort.signal });
+                await ensureFreshSession();
+                const res = await fetch(apiUrl(`/social-sync?mode=feeds&brand=${encodeURIComponent(state.activeBrand)}&platform=${encodeURIComponent(state.feedPlatform)}`), { headers: authHeaders(), signal: _feedsAbort.signal });
                 const json = await safeJsonResponse(res);
                 if (json.success) {
                     state.liveFeeds = json.posts || [];

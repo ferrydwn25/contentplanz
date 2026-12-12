@@ -135,14 +135,32 @@
                     <h1 class="text-2xl font-extrabold mb-1">ContentPlan</h1>
                     <p class="text-sm text-gray-500 mb-6">Masuk untuk membuka aplikasi.</p>
                     <form id="login-form" onsubmit="handleLoginSubmit(event)">
-                        <label class="apple-label" for="login-username">Username</label>
-                        <input id="login-username" class="apple-input mb-3" type="text" autocomplete="username" required>
+                        <label class="apple-label" for="login-email">Email</label>
+                        <input id="login-email" class="apple-input mb-3" type="email" autocomplete="email" required>
                         <label class="apple-label" for="login-password">Password</label>
                         <input id="login-password" class="apple-input mb-4" type="password" autocomplete="current-password" required>
+                        <p id="login-notice" class="hidden text-sm text-green-700 mb-3"></p>
                         <p id="login-error" class="hidden text-sm text-red-600 mb-3"></p>
                         <button id="login-submit-btn" class="apple-btn w-full py-2.5" type="submit">Masuk</button>
                     </form>
                     <p class="text-center text-xs text-gray-500 mt-5">Dengan masuk, Anda menyetujui <a href="/terms.html" class="underline">Syarat &amp; Ketentuan</a> dan <a href="/privacy.html" class="underline">Kebijakan Privasi</a> kami.</p>
+                </div>
+            </div>
+
+            <!-- 0b. VIEW: ATUR KATA SANDI BARU (tautan undangan/reset Supabase Auth) -->
+            <div id="view-set-password" class="view-section hidden max-w-md mx-auto pt-24">
+                <div class="apple-card p-8">
+                    <h1 class="text-2xl font-extrabold mb-1">ContentPlan</h1>
+                    <p class="text-sm text-gray-500 mb-6">Atur kata sandi baru untuk akun Anda.</p>
+                    <form id="set-password-form" onsubmit="handleSetPasswordSubmit(event)">
+                        <label class="apple-label" for="set-password-new">Kata sandi baru</label>
+                        <input id="set-password-new" class="apple-input mb-3" type="password" autocomplete="new-password" required>
+                        <label class="apple-label" for="set-password-confirm">Ulangi kata sandi baru</label>
+                        <input id="set-password-confirm" class="apple-input mb-4" type="password" autocomplete="new-password" required>
+                        <p id="set-password-error" class="hidden text-sm text-red-600 mb-3"></p>
+                        <button id="set-password-submit-btn" class="apple-btn w-full py-2.5" type="submit">Simpan kata sandi</button>
+                    </form>
+                    <p class="text-center text-xs text-gray-500 mt-5">Dengan melanjutkan, Anda menyetujui <a href="/terms.html" class="underline">Syarat &amp; Ketentuan</a> dan <a href="/privacy.html" class="underline">Kebijakan Privasi</a> kami.</p>
                 </div>
             </div>
 
@@ -1061,21 +1079,28 @@
         </div>
     </div>
 
-    <!-- FLASH-FIX: tampilan awal ditentukan sinkron dari sessionStorage,
-         sebelum script defer + validasi sesi (network) jalan. Tanpa token
-         -> login langsung, tanpa sempat melihat layar loading. Ada token ->
-         biarkan loading sampai gate di core.js memvalidasi sesi. -->
+    <!-- FLASH-FIX: tampilan awal ditentukan sinkron dari sesi tersimpan
+         (localStorage), sebelum script defer + validasi sesi (network)
+         jalan. Tautan undangan/reset kata sandi (hash type=invite|
+         recovery) langsung menampilkan form atur kata sandi. Tanpa sesi
+         -> login langsung, tanpa sempat melihat layar loading. Ada sesi
+         -> biarkan loading sampai gate di core.js memvalidasi sesi. -->
     <script>
         try {
-            if (!sessionStorage.getItem('contentplan_session')) {
+            var _hash = window.location.hash || '';
+            if (/type=(invite|recovery)/.test(_hash) && _hash.indexOf('access_token=') !== -1) {
+                document.getElementById('view-loading').classList.add('hidden');
+                document.getElementById('view-set-password').classList.remove('hidden');
+            } else if (!localStorage.getItem('contentplanz_auth_session')) {
                 document.getElementById('view-loading').classList.add('hidden');
                 document.getElementById('view-login').classList.remove('hidden');
             }
-        } catch (e) { /* sessionStorage tak tersedia: gate yang memutuskan */ }
+        } catch (e) { /* localStorage tak tersedia: gate yang memutuskan */ }
     </script>
 
     <!-- Script klasik + defer, BUKAN ES module: inline onclick butuh fungsi global. -->
-    <!-- Urutan SAMA dengan urutan definisi di file asli: core dulu, lalu fitur. -->
+    <!-- config dulu (basis API + Supabase), lalu core, lalu fitur. -->
+    <script src="/js/config.js" defer></script>
     <script src="/js/core.js" defer></script>
     <script src="/js/auth.js" defer></script>
     <script src="/js/oauth.js" defer></script>

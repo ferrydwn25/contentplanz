@@ -109,9 +109,9 @@ function inboxNormalizeRow(m) {
         is_read: isRead,
         like_count: Number(r.like_count || 0) || 0,
         reply_count: Number(r.reply_count || 0) || 0,
-        is_hidden: r.is_hidden === true || r.is_hidden === '1',
-        is_deleted: r.is_deleted === true || r.is_deleted === '1',
-        reported: r.reported === true || r.reported === '1',
+        is_hidden: isTruthyDb(r.is_hidden),
+        is_deleted: isTruthyDb(r.is_deleted),
+        reported: isTruthyDb(r.reported),
         platform_reply_id: String(r.platform_reply_id || '')
     };
 }
@@ -181,7 +181,8 @@ async function syncInboxFromApis() {
     inboxUi().syncErrors = [];
 
     try {
-        const res = await fetch(`/api/social-sync?mode=sync_inbox&brand=${encodeURIComponent(state.activeBrand)}`);
+        await ensureFreshSession();
+        const res = await fetch(apiUrl(`/social-sync?mode=sync_inbox&brand=${encodeURIComponent(state.activeBrand)}`), { headers: authHeaders() });
         const json = await safeJsonResponse(res);
         if (json.success) {
             var errs = (json.perPlatform || []).filter(function (p) { return p.error; });
@@ -210,9 +211,10 @@ async function loadInboxThreadReplies(msgId) {
     var btn = document.getElementById('btn-load-thread-replies');
     if (btn) { btn.disabled = true; btn.innerText = 'Memuat balasan...'; }
     try {
-        var res = await fetch('/api/social-sync', {
+        await ensureFreshSession();
+        var res = await fetch(apiUrl('/social-sync'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ mode: 'fetch_thread', msgId: msgId, platform: item.platform, brand: item.brand_name })
         });
         var json = await safeJsonResponse(res);
@@ -655,9 +657,10 @@ async function sendInboxReply(msgId) {
         /* Balas ke thread: YouTube/Instagram menempelkan balasan ke komentar
          * top-level; Threads bisa membalas balasan mana pun (reply_to_id).
          * social-sync yang menyelesaikan target akhirnya. */
-        var res = await fetch('/api/social-sync', {
+        await ensureFreshSession();
+        var res = await fetch(apiUrl('/social-sync'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({
                 mode: 'send_reply',
                 msgId: msgId,
@@ -782,9 +785,10 @@ async function inboxModerate(msgId, action) {
         if (!okRep) return;
     }
     try {
-        var res = await fetch('/api/social-sync', {
+        await ensureFreshSession();
+        var res = await fetch(apiUrl('/social-sync'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ mode: 'inbox_action', msgId: msgId, platform: item.platform, brand: item.brand_name, action: action })
         });
         var json = await safeJsonResponse(res);

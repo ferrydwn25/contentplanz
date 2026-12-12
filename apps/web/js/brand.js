@@ -68,8 +68,7 @@
         function editBrandForm(brandId) {
             const b = state.brands.find(x => x.brand_id === brandId);
             if (!b) return;
-            let pMap = {};
-            try { pMap = JSON.parse(b.pillar_learning || '{}'); } catch (e) {}
+            const pMap = asJsonObject(b.pillar_learning);
 
             document.getElementById('brand-modal-title').innerText = `Edit DNA: ${b.brand_name}`;
             document.getElementById('bc-id').value = b.brand_id;

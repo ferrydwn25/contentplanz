@@ -1,0 +1,10 @@
+{
+  "description": "Frontend ContentPlanz (statis, script klasik). Fase 3 migrasi: API Worker + Supabase Auth.",
+  "name": "contentplanz-web",
+  "private": true,
+  "scripts": {
+    "check": "for f in js/*.js test/*.js; do node --check \"$f\" || exit 1; done",
+    "test": "node --test test/*.test.js"
+  },
+  "version": "0.1.0"
+}

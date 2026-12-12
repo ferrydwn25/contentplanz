@@ -124,7 +124,7 @@
              * belum ada — sampai GAS di-deploy, nilainya default). */
             setComposerVideo(c.video_url || "");
             document.getElementById('comp-youtube-privacy').value = c.youtube_privacy || "private";
-            document.getElementById('comp-made-for-kids').checked = c.made_for_kids === true || c.made_for_kids === "true";
+            document.getElementById('comp-made-for-kids').checked = isTruthyDb(c.made_for_kids);
             /* Multi-channel YouTube (8 Des 2026): pulihkan pilihan
              * channel tersimpan. Refresh dulu supaya opsi sudah ada,
              * lalu set nilainya (updateLivePreview di bawah akan
@@ -314,7 +314,8 @@
                 youtube_privacy: document.getElementById('comp-youtube-privacy').value || "private",
                 made_for_kids: document.getElementById('comp-made-for-kids').checked,
                 scheduled_date: document.getElementById('comp-date').value,
-                scheduled_time: document.getElementById('comp-time').value
+                /* Selalu HH:MM dua digit (CHECK di database + jalur publish). */
+                scheduled_time: cleanTimeStr(document.getElementById('comp-time').value, '')
             };
             /* Multi-channel YouTube (8 Des 2026): kirim conn_id channel
              * yang dipilih HANYA bila dropdown tampil (brand >1 channel).
@@ -350,12 +351,12 @@
                     if (res.autoQueued) {
                         showToast(`Dijadwalkan ke slot berikutnya: ${res.scheduled_date} jam ${res.scheduled_time}`);
                     } else {
-                        /* GAS lama (sebelum deploy v11) belum mengenal autoQueue:
-                         * post tersimpan di jadwal form, bukan slot berikutnya.
-                         * Pakai jadwal FORM (bukan field respons yang mungkin
+                        /* API belum mengantrekan otomatis: post tersimpan
+                         * di jadwal form, bukan slot berikutnya. Pakai
+                         * jadwal FORM (bukan field respons yang mungkin
                          * tidak ada) supaya toast tidak pernah menampilkan
                          * "undefined jam undefined". */
-                        showToast(`Tersimpan di jadwal form — auto-queue belum aktif di GAS (perlu deploy v11). Jadwal: ${payload.scheduled_date} jam ${payload.scheduled_time}`, true);
+                        showToast(`Tersimpan di jadwal form — auto-queue belum aktif. Jadwal: ${payload.scheduled_date} jam ${payload.scheduled_time}`, true);
                     }
                 } else {
                     showToast(`Tersimpan! Jadwal: ${res.scheduled_date || payload.scheduled_date} jam ${res.scheduled_time || payload.scheduled_time}`);
@@ -449,10 +450,11 @@
             btn.disabled = true;
             let res;
             try {
-                const r = await fetch('/api/publish', {
+                await ensureFreshSession();
+                const r = await fetch(apiUrl('/publish'), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...payload, session_token: getSessionToken() })
+                    headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ ...payload })
                 });
                 res = await r.json();
             } catch (e) {
@@ -809,11 +811,11 @@
                 setDirectUploadProgress({ text: "Meminta sesi upload YouTube...", pct: 0, uploaded: 0, total: file.size });
                 let sessionRes;
                 try {
-                    const r = await fetch('/api/youtube-direct-session', {
+                    await ensureFreshSession();
+                    const r = await fetch(apiUrl('/youtube-direct-session'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: authHeaders({ 'Content-Type': 'application/json' }),
                         body: JSON.stringify({
-                            session_token: getSessionToken(),
                             brand_name: payload.brand_name,
                             youtube_conn_id: payload.youtube_conn_id || "",
                             content_id: payload.content_id,
@@ -847,15 +849,15 @@
                     setDirectUploadProgress({ text: "Mengunggah ke YouTube" + (sessionRes.channel ? " (" + sessionRes.channel + ")" : "") + "...", pct: Math.round(offset / file.size * 100), uploaded: offset, total: file.size });
                 }
                 if (!videoId) { failDirect("YouTube tidak mengembalikan id video setelah seluruh byte terkirim."); return; }
-                /* 3. Tandai Published di Sheet. */
+                /* 3. Tandai Published di database. */
                 setDirectUploadProgress({ text: "Menandai postingan sebagai Published...", pct: 100, uploaded: file.size, total: file.size });
                 let finRes;
                 try {
-                    const r = await fetch('/api/youtube-direct-complete', {
+                    await ensureFreshSession();
+                    const r = await fetch(apiUrl('/youtube-direct-complete'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: authHeaders({ 'Content-Type': 'application/json' }),
                         body: JSON.stringify({
-                            session_token: getSessionToken(),
                             content_id: payload.content_id,
                             video_id: videoId,
                             title: (payload.content_title || "").trim()
@@ -866,13 +868,13 @@
                     finRes = { success: false, error: "gagal_menghubungi_server" };
                 }
                 if (!finRes.success) {
-                    /* Video SUDAH terbit — hanya penandaan Sheet yang
+                    /* Video SUDAH terbit — hanya penandaan database yang
                      * gagal. Jangan sembunyikan id video dari pengguna. */
                     composerDirectVideoFile = null;
                     setComposerVideo("");
                     setDirectUploadProgress(null);
                     restoreBtn();
-                    showToast("Video sudah terbit di YouTube (id: " + videoId + "), tapi penandaan di Sheet gagal: " + (finRes.publish_error || finRes.error || "Error") + ". Cek videonya di YouTube Studio.", true);
+                    showToast("Video sudah terbit di YouTube (id: " + videoId + "), tapi penandaan di database gagal: " + (finRes.publish_error || finRes.error || "Error") + ". Cek videonya di YouTube Studio.", true);
                     await bootstrapApp();
                     return;
                 }
