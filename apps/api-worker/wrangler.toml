@@ -28,6 +28,9 @@ crons = ["0 * * * *"]
 SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x8pp9-22eVsQBxL6bkJ7wA_l1tRAgtb"
 GEMINI_MODEL = "gemini-3.5-flash"
+PUBLIC_BASE_URL = "https://contentplanz.cv"
+META_APP_ID = "2212971729635065"
+META_IG_CONFIG_ID = "1679390790505337"
 
 # --- Staging (workers.dev, tanpa cron) ---
 [env.staging]
@@ -43,3 +46,6 @@ run_worker_first = ["/api/*", "/health"]
 SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x8pp9-22eVsQBxL6bkJ7wA_l1tRAgtb"
 GEMINI_MODEL = "gemini-3.5-flash"
+PUBLIC_BASE_URL = "https://contentplanz-api-staging.ferrydwn25.workers.dev"
+META_APP_ID = "2212971729635065"
+META_IG_CONFIG_ID = "1679390790505337"
