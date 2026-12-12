@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kebijakan Privasi — ContentPlanz</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1f1f1f; background: #faf7f5; line-height: 1.65; }
+  header { background: linear-gradient(135deg, #7a1e2b, #4a0f18); color: #fff; padding: 40px 20px 32px; }
+  header .wrap { max-width: 780px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: .2px; }
+  header p { margin: 0; color: #f3d9a4; font-size: 15px; }
+  main { max-width: 780px; margin: 0 auto; padding: 32px 20px 64px; }
+  main p, main li { font-size: 15.5px; }
+  h2 { color: #7a1e2b; font-size: 19px; margin: 32px 0 8px; padding-bottom: 6px; border-bottom: 1px solid #e5d5c8; }
+  h2:first-child { margin-top: 0; }
+  ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  a { color: #7a1e2b; }
+  .meta { color: #666; font-size: 14px; margin-bottom: 24px; }
+  .back { display: inline-block; margin-top: 36px; padding: 10px 18px; background: #7a1e2b; color: #fff; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .back:hover { background: #5f1620; }
+  footer { text-align: center; color: #888; font-size: 13px; padding: 0 20px 32px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Kebijakan Privasi</h1>
+    <p>ContentPlanz — Platform Perencanaan Media Sosial</p>
+  </div>
+</header>
+<main>
+  <p class="meta">Terakhir diperbarui: 4 Desember 2026. Kebijakan ini menjelaskan data apa yang dikumpulkan ContentPlanz, bagaimana data itu digunakan, dan hak Anda atas data Anda.</p>
+
+  <h2>1. Siapa kami</h2>
+  <p>ContentPlanz adalah aplikasi perencanaan dan pengelolaan media sosial yang dioperasikan oleh Ferry Dwi Nurrochman (FullCircle Digital), Indonesia. Aplikasi ini membantu pengguna merencanakan konten, menjadwalkan dan menerbitkan postingan, memantau analitik, serta mengelola balasan di akun media sosial mereka.</p>
+
+  <h2>2. Data yang kami kumpulkan</h2>
+  <p>Kami hanya mengumpulkan data yang diperlukan agar aplikasi dapat berjalan:</p>
+  <ul>
+    <li><strong>Data akun:</strong> nama dan alamat email yang Anda daftarkan. Kata sandi tidak pernah disimpan dalam bentuk teks biasa; kata sandi disimpan sebagai hash dengan garam (salted hash).</li>
+    <li><strong>Konten yang Anda buat:</strong> draf postingan, caption, jadwal, media yang Anda unggah, serta pengaturan merek dan kalender konten Anda.</li>
+    <li><strong>Akun media sosial yang Anda hubungkan:</strong> saat Anda menghubungkan Instagram, Threads, TikTok, YouTube, atau Facebook melalui login resmi (OAuth) masing-masing platform, kami menerima token akses dari platform tersebut. Token disimpan di sisi server (Google Apps Script Script Properties), bukan sebagai teks biasa di database.</li>
+    <li><strong>Data penggunaan:</strong> statistik dan analitik dari akun media sosial yang Anda hubungkan, yang ditampilkan kembali kepada Anda di dalam aplikasi.</li>
+  </ul>
+
+  <h2>3. Bagaimana data digunakan</h2>
+  <p>Data Anda digunakan semata-mata untuk menjalankan fitur aplikasi yang Anda minta, yaitu:</p>
+  <ul>
+    <li>menyimpan dan menampilkan rencana konten serta kalender Anda;</li>
+    <li>menjadwalkan dan menerbitkan postingan ke akun media sosial yang Anda hubungkan, atas perintah Anda;</li>
+    <li>menampilkan analitik, tren, dan ide konten, termasuk bantuan penulisan berbasis AI;</li>
+    <li>menampilkan dan membalas komentar serta pesan di kotak masuk terpadu Anda.</li>
+  </ul>
+  <p>Kami tidak menjual data pribadi Anda kepada pihak mana pun, dan kami tidak menampilkan iklan berdasarkan data Anda.</p>
+
+  <h2>4. Berbagi data dengan pihak ketiga</h2>
+  <p>Data Anda hanya dibagikan sejauh diperlukan untuk menjalankan aplikasi:</p>
+  <ul>
+    <li><strong>Platform media sosial yang Anda hubungkan</strong> (Meta/Instagram/Threads, TikTok, Google/YouTube): hanya data yang diperlukan untuk tindakan yang Anda minta, misalnya menerbitkan postingan atau mengambil analitik.</li>
+    <li><strong>Penyedia infrastruktur:</strong> Vercel (hosting aplikasi) dan Google Sheets serta Google Apps Script (database dan backend aplikasi).</li>
+  </ul>
+  <p>Kami tidak membagikan data Anda kepada pengiklan atau pihak ketiga lain untuk tujuan pemasaran.</p>
+
+  <h2>5. Penyimpanan dan keamanan</h2>
+  <p>Data akun dan konten disimpan di Google Sheets sebagai database aplikasi, dengan token akses pihak ketiga disimpan terpisah di sisi server (Script Properties) dan tidak pernah ditampilkan sebagai teks biasa. Kata sandi disimpan dalam bentuk hash. Meskipun demikian, tidak ada sistem yang sepenuhnya kebal terhadap risiko; bila terjadi insiden keamanan yang memengaruhi data Anda, kami akan memberitahukan Anda melalui email yang terdaftar.</p>
+
+  <h2>6. Penyimpanan data dan penghapusan</h2>
+  <p>Data Anda disimpan selama akun Anda aktif. Anda dapat memutuskan hubungan akun media sosial kapan saja dari dalam aplikasi; pemutusan akan mencabut akses aplikasi ke akun tersebut. Untuk menghapus akun ContentPlanz beserta seluruh data Anda, hubungi kami melalui email di bawah ini dan kami akan memproses penghapusan tersebut.</p>
+
+  <h2>7. Anak-anak</h2>
+  <p>ContentPlanz tidak ditujukan untuk anak di bawah usia 13 tahun, dan kami tidak secara sadar mengumpulkan data pribadi dari anak di bawah usia tersebut.</p>
+
+  <h2>8. Perubahan kebijakan ini</h2>
+  <p>Kami dapat memperbarui kebijakan ini dari waktu ke waktu. Versi terbaru akan selalu tersedia di halaman ini, beserta tanggal pembaruan terakhirnya.</p>
+
+  <h2>9. Hubungi kami</h2>
+  <p>Untuk pertanyaan tentang kebijakan ini, permintaan akses, koreksi, atau penghapusan data Anda, hubungi kami di <a href="mailto:ferrydwn25@gmail.com">ferrydwn25@gmail.com</a>.</p>
+
+  <a class="back" href="/">Kembali ke ContentPlanz</a>
+</main>
+<footer>ContentPlanz &copy; 2026 — Ferry Dwi Nurrochman</footer>
+</body>
+</html>

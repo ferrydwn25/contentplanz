@@ -1,0 +1,142 @@
+/* ContentPlan — app.css
+   Seluruh isi <style> dari public/index.html baris 12-36, dipindah UTUH tanpa perubahan.
+   Sumber: main @ 6fe8b7fa (public/index.html, 1.747 baris). */
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background-color: #F5F5F7; color: #1D1D1F; }
+        .apple-card { background: #FFFFFF; border-radius: 18px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); border: 1px solid rgba(0,0,0,0.05); }
+        .apple-btn { background: #007AFF; color: white; border-radius: 10px; font-weight: 600; font-size: 13px; transition: all 0.2s; cursor: pointer; }
+        .apple-btn:hover { background: #0062CC; }
+        /* BUG 6 (2026-11-29): tombol Masuk yang di-disable selama login
+         * tetap terbaca sebagai "sedang bekerja", bukan tombol mati. */
+        .apple-btn:disabled { opacity: 0.65; cursor: wait; }
+        .apple-btn:disabled:hover { background: #007AFF; }
+        /* Spinner kecil di dalam tombol (login "Memeriksa..."). */
+        .btn-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff; border-radius: 9999px; vertical-align: -1px; margin-right: 6px; animation: cp-spin 0.8s linear infinite; }
+        @keyframes cp-spin { to { transform: rotate(360deg); } }
+        /* BUG 5 (2026-11-29): dot sinkronisasi berdenyut selama sync, supaya
+         * terlihat sedang berjalan — bukan hijau diam seperti sudah selesai. */
+        .sync-pulse { animation: cp-sync-pulse 1.2s ease-in-out infinite; }
+        @keyframes cp-sync-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+        .apple-btn-secondary { background: #F2F2F7; color: #1D1D1F; border-radius: 10px; font-weight: 600; font-size: 13px; transition: all 0.2s; cursor: pointer; }
+        .apple-btn-secondary:hover { background: #E5E5EA; }
+        .apple-input { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 12px; font-size: 13px; width: 100%; outline: none; transition: 0.2s; }
+        .apple-input:focus { background: #FFFFFF; border-color: #007AFF; box-shadow: 0 0 0 3px rgba(0,122,255,0.1); }
+        .apple-label { display: block; font-size: 11px; font-weight: 700; color: #6B7280; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 5px; }
+
+        .nav-item { display: flex; align-items: center; gap: 11px; padding: 9.5px 12px; border-radius: 11px; font-size: 13.5px; font-weight: 500; color: #4B5563; cursor: pointer; transition: 0.15s; white-space: normal; line-height: 1.3; }
+        /* 2026-11-29 (Grup B): label "Learning & Brand DNA" terpotong di
+         * sidebar — ikon tidak boleh menyusut dan label harus boleh
+         * membungkus ke 2 baris, bukan terpotong oleh overflow container
+         * sidebar. Label dibungkus <span> di index.html (nav-brandcontext). */
+        .nav-item i { flex: none; }
+        .nav-item span { min-width: 0; }
+        .nav-item:hover { background: #F3F4F6; color: #111827; }
+        .nav-active { background: #EFF6FF !important; color: #007AFF !important; font-weight: 700; }
+
+        .pillar-card { border: 1.5px solid #E5E7EB; border-radius: 16px; padding: 18px; text-align: center; cursor: pointer; transition: all 0.2s; background: #FFFFFF; }
+        .pillar-card:hover { border-color: #9CA3AF; transform: translateY(-2px); }
+        .pillar-selected { border-color: #111827 !important; background: #F3F4F6 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+
+        .cal-cell { min-height: 105px; padding: 8px; border: 1px solid #F3F4F6; background: #fff; }
+        .cal-event { padding: 4px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 3px solid #007AFF; background: #EFF6FF; color: #1E40AF; cursor: pointer; }
+        /* Kalender: penanda hari ini + warna per status + sel lebih ramah HP. */
+        .cal-today { background: #EFF6FF !important; box-shadow: inset 0 0 0 2px #007AFF; }
+        .cal-event-ready { border-left-color: #10B981; background: #ECFDF5; color: #065F46; }
+        .cal-event-idea { border-left-color: #9CA3AF; background: #F9FAFB; color: #4B5563; }
+        .cal-event-published { border-left-color: #8B5CF6; background: #F5F3FF; color: #5B21B6; }
+        /* Kalender: warna per platform (2026-11-28) — diletakkan SETELAH
+         * aturan status di atas supaya border kiri platform menang atas
+         * border kiri status (spesifisitas sama, aturan terakhir menang).
+         * Background + warna teks tetap dari status; platform hanya
+         * mewarnai border kiri + dot. YouTube merah, TikTok cyan
+         * (ditebalkan dari #25F4EE agar terbaca di latar terang),
+         * Instagram magenta, Threads hitam, lain-lain abu-abu. */
+        .cal-plat-youtube { border-left-color: #FF0000; }
+        .cal-plat-tiktok { border-left-color: #00C2D1; }
+        .cal-plat-instagram { border-left-color: #E1306C; }
+        .cal-plat-threads { border-left-color: #111827; }
+        .cal-plat-other { border-left-color: #9CA3AF; }
+        .cal-dot { flex: none; width: 7px; height: 7px; border-radius: 9999px; background: #9CA3AF; }
+        .cal-plat-youtube .cal-dot { background: #FF0000; }
+        .cal-plat-tiktok .cal-dot { background: #00C2D1; }
+        .cal-plat-instagram .cal-dot { background: #E1306C; }
+        .cal-plat-threads .cal-dot { background: #111827; }
+        @media (max-width: 640px) {
+            .cal-cell { min-height: 62px; padding: 3px; }
+            .cal-event { font-size: 10px; padding: 2px 4px; margin-bottom: 2px; }
+            .slot-pill { font-size: 10px; padding: 2px 3px; margin-top: 2px; }
+        }
+        .slot-pill { border: 1.5px dashed #D1D5DB; border-radius: 7px; padding: 5px 6px; font-size: 11px; color: #6B7280; text-align: center; margin-top: 4px; background: #F9FAFB; cursor: pointer; transition: 0.2s; }
+        .slot-pill:hover { border-color: #007AFF; color: #007AFF; background: #EFF6FF; }
+
+        /* Mobile: bagian atas kepotong (28 Nov 2026). h-screen = 100vh
+         * mengukur viewport "besar" (URL bar tersembunyi) di Safari/Chrome
+         * HP; begitu toolbar muncul/keyboard terbuka, layout 100vh tidak
+         * muat dan bagian atas terdorong keluar karena body overflow-hidden.
+         * 100dvh mengikuti viewport yang terlihat saat itu juga (fallback
+         * 100vh untuk browser lama). min-height/min-width: 0 supaya flex
+         * child bisa menyusut dan #app-container benar-benar scroll di
+         * dalam main, bukan mendorong header ke luar layar. */
+        body.h-screen, main.h-screen { height: 100vh; height: 100dvh; }
+        main.flex-1 { min-height: 0; min-width: 0; }
+        #app-container { min-height: 0; }
+        /* Safe-area (notch/dynamic island): padding atas header mengikuti
+         * inset perangkat; max() menjaga py-3.5 (0.875rem) di desktop. */
+        #app-header { padding-top: max(0.875rem, env(safe-area-inset-top)); }
+
+        .phone-mockup { width: 295px; height: 530px; border: 10px solid #1F2937; border-radius: 36px; background: #000; position: relative; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.16); margin: 0 auto; }
+        /* Preview composer: mode Threads berlatar putih (timeline teks),
+         * bukan hitam seperti preview video (TikTok/Shorts/Reels). */
+        .phone-mockup.prev-threads-mode { background: #fff; }
+        .phone-notch { width: 105px; height: 18px; background: #1F2937; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 20; }
+
+        /* Phone Feed Studio — Feeds & Grid P0+P1 (2026-11-27). */
+        .phone-mockup-feed { width: 360px; max-width: 100%; height: 720px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); border: 10px solid #1F2937; border-radius: 36px; background: #000; position: relative; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.16); margin: 0 auto; }
+        .phone-screen { position: absolute; inset: 0; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; background: #000; }
+        .phone-screen::-webkit-scrollbar { display: none; }
+        .phone-screen-inner { scrollbar-width: none; }
+        .phone-screen-inner::-webkit-scrollbar { display: none; }
+        .phone-slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; }
+        .phone-rail { position: absolute; right: 10px; bottom: 110px; display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 5; }
+        .phone-rail-item { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #fff; }
+        .phone-rail-icon { width: 40px; height: 40px; border-radius: 9999px; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; font-size: 17px; }
+        .phone-nav { position: sticky; bottom: 0; display: flex; justify-content: space-around; align-items: center; padding: 10px 8px 14px; background: #fff; border-top: 1px solid #F3F4F6; color: #111827; }
+        .phone-thread-row { display: flex; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #F3F4F6; cursor: pointer; }
+        .feed-tile-compact { position: relative; overflow: hidden; border-radius: 6px; background: #1F2937; cursor: pointer; }
+        .feed-tile-compact.feed-selected { outline: 2px solid #007AFF; outline-offset: -2px; }
+        .feed-row-compact { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid rgba(0,0,0,0.05); border-radius: 14px; padding: 8px 12px 8px 8px; cursor: pointer; box-shadow: 0 4px 20px rgba(0,0,0,0.03); }
+        .feed-row-compact:hover { border-color: #93C5FD; }
+        .feed-order-row { display: flex; align-items: center; gap: 6px; background: #F9FAFB; border: 1px solid #F3F4F6; border-radius: 10px; padding: 8px; cursor: pointer; }
+        .feed-order-row:hover { border-color: #C7D2FE; }
+        .feed-order-row.feed-selected { border-color: #007AFF; background: #EFF6FF; }
+
+        /* Sub-page Analitik per platform (2026-11-28) — tambahan di akhir file.
+         * Aturan kalender .cal-plat-* di atas TIDAK diubah. */
+        .an-tab { background: #F2F2F7; color: #1D1D1F; border: 1px solid transparent; border-radius: 9999px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s; }
+        .an-tab:hover { background: #E5E5EA; }
+        .an-tab-active { background: #111827 !important; color: #FFFFFF !important; }
+        .an-empty { background: #F9FAFB; border: 1.5px dashed #D1D5DB; border-radius: 14px; padding: 20px; font-size: 12px; line-height: 1.6; color: #6B7280; }
+        .an-bars { display: flex; align-items: flex-end; gap: 8px; height: 180px; padding-top: 8px; overflow-x: auto; }
+        .an-bar-col { flex: 1 1 0; min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+        .an-bar-val { font-size: 10px; font-weight: 700; color: #374151; white-space: nowrap; }
+        .an-bar { width: 100%; max-width: 44px; background: #007AFF; border-radius: 6px 6px 0 0; }
+        .an-bar-label { font-size: 10px; color: #9CA3AF; white-space: nowrap; }
+        .an-demo-track { height: 8px; background: #F3F4F6; border-radius: 9999px; overflow: hidden; }
+        .an-demo-fill { height: 100%; background: #007AFF; border-radius: 9999px; }
+
+        /* View Ide & Tren (2026-11-28) — tambahan di akhir file.
+         * Aturan kalender .cal-plat-* di atas TIDAK diubah. Warna badge
+         * platform memakai warna yang sama dengan .cal-plat-* supaya
+         * konsisten di seluruh app (YouTube merah, TikTok cyan,
+         * Instagram magenta, Threads hitam). */
+        .ideas-tab { background: #F2F2F7; color: #1D1D1F; border: 1px solid transparent; border-radius: 9999px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s; }
+        .ideas-tab:hover { background: #E5E5EA; }
+        .ideas-tab-active { background: #111827 !important; color: #FFFFFF !important; }
+        .ideas-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #F3F4F6; display: block; }
+        .ideas-thumb-empty { display: flex; align-items: center; justify-content: center; }
+        .ideas-plat-badge { font-size: 10px; font-weight: 800; color: #FFFFFF; background: #9CA3AF; padding: 3px 8px; border-radius: 9999px; }
+        .ideas-plat-youtube { background: #FF0000; }
+        .ideas-plat-tiktok { background: #00C2D1; }
+        .ideas-plat-instagram { background: #E1306C; }
+        .ideas-plat-threads { background: #111827; }
+        .ideas-plat- { background: #9CA3AF; }
+        .ideas-score { font-size: 11px; font-weight: 800; color: #065F46; background: #ECFDF5; border: 1px solid #A7F3D0; padding: 3px 8px; border-radius: 9999px; white-space: nowrap; }

@@ -1,0 +1,86 @@
+<!-- ============================================================================
+     INBOX VIEW — Unified Social Inbox ("Balasan")
+     FRAGMENT pengganti blok <div id="view-inbox"> ... </div> di
+     public/index.html (bagian "5. VIEW: BALASAN", sekitar baris 474-489
+     di main head e6719ca5). BUKAN halaman utuh: tempel SELURUH isi file
+     ini menggantikan blok view-inbox lama — jangan tempel nav (nav
+     "Balasan" + badge sudah ada di sidebar) dan jangan ubah view-login.
+     Script public/js/inbox.js SUDAH dimuat index.html (baris ~782).
+     Judul header 'Balasan' sudah ada di peta titles core.js — tidak perlu
+     diubah. Urutan merge: SETELAH view Planz AI (ai-assistant), SEBELUM
+     komentar penanda VIEW ANALITIK (lihat INTEGRATION-SPEC.md).
+     ========================================================================== -->
+            <!-- 5. VIEW: BALASAN (UNIFIED SOCIAL INBOX — komentar + DM) -->
+            <div id="view-inbox" class="view-section hidden max-w-6xl mx-auto space-y-5">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                        <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900">Balasan</h2>
+                        <p class="text-xs text-gray-500">Inbox komentar &amp; DM dari semua akun terhubung — balas langsung ke platform, tanpa pindah aplikasi.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="syncInboxFromApis()" id="btn-sync-inbox" class="apple-btn px-4 py-2 rounded-full text-xs flex items-center gap-1.5">
+                            <i class="ph ph-arrows-clockwise"></i> Sinkronkan Komentar API
+                        </button>
+                        <button type="button" onclick="inboxMarkAllRead()" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">Tandai semua dibaca</button>
+                    </div>
+                </div>
+
+                <!-- Banner: backend GAS Inbox baru belum live (diisi/ditampilkan inbox.js). -->
+                <div id="inbox-backend-banner" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-relaxed px-4 py-3 rounded-xl">
+                    <b>Fitur inbox baru belum aktif di server.</b> Daftar komentar lama dan tombol Sinkronkan tetap jalan, tapi tandai dibaca, moderasi, dan draf balasan AI butuh deploy GAS Inbox.gs dulu (lihat DEPLOY-NOTES.md). Halaman ini tidak akan crash — tombol yang butuh server menampilkan pesan yang sama.
+                </div>
+
+                <!-- Status kemampuan per platform (jujur — bukan janji palsu). -->
+                <div class="apple-card p-4 space-y-1">
+                    <p class="text-xs font-bold text-gray-900">Status platform</p>
+                    <ul class="text-[11px] text-gray-500 leading-relaxed list-disc pl-4 space-y-0.5">
+                        <li><b>YouTube:</b> komentar bisa dibaca, dibalas, disukai, disembunyikan, dihapus, dan dilaporkan.</li>
+                        <li><b>Instagram:</b> <span id="inbox-ig-status">belum terhubung di ContentPlanz</span> — setelah terhubung, komentar bisa dibaca, dibalas, disembunyikan, dihapus, dan dilaporkan. Menyukai komentar tidak didukung API Instagram. DM butuh scope instagram_manage_messages (belum diminta).</li>
+                        <li><b>Threads:</b> balasan bisa dibaca, dibalas, disembunyikan, dan dilaporkan. Menyukai balasan tidak didukung API; menghapus hanya balasan sendiri dan butuh scope threads_delete (belum diminta). Threads tidak punya endpoint DM. Catatan: membaca balasan Threads butuh scope threads_read_replies yang belum diminta saat OAuth — bila sinkronisasi Threads gagal, itu penyebabnya.</li>
+                        <li><b>TikTok:</b> belum bisa — TikTok tidak menyediakan endpoint komentar resmi, jadi komentar TikTok tidak bisa dibaca/dibalas dari sini.</li>
+                        <li><b>Facebook:</b> belum bisa — Facebook belum terhubung di ContentPlanz (belum ada OAuth/Page).</li>
+                    </ul>
+                </div>
+
+                <!-- Error sinkronisasi per platform (diisi inbox.js, bila ada). -->
+                <div id="inbox-sync-errors" class="hidden bg-amber-50 border border-amber-200 px-4 py-3 rounded-xl space-y-1"></div>
+
+                <!-- Filter: tipe (Skala: All / Comments / Direct messages / Unread). -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="setInboxType('all')" id="tab-inbox-all" class="bg-gray-900 text-white px-4 py-2 rounded-full text-xs font-bold">Semua</button>
+                    <button type="button" onclick="setInboxType('comments')" id="tab-inbox-comments" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">Komentar</button>
+                    <button type="button" onclick="setInboxType('dm')" id="tab-inbox-dm" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">DM</button>
+                    <button type="button" onclick="setInboxType('unread')" id="tab-inbox-unread" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">Belum dibaca</button>
+                </div>
+
+                <!-- Filter: status balas + platform + akun + urutan + cari. -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="setInboxStatusFilter('All')" id="tab-inbox-status-all" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">Semua status</button>
+                    <button type="button" onclick="setInboxStatusFilter('Unreplied')" id="tab-inbox-unreplied" class="bg-gray-900 text-white px-4 py-2 rounded-full text-xs font-bold">Belum dibales</button>
+                    <button type="button" onclick="setInboxStatusFilter('Replied')" id="tab-inbox-replied" class="apple-btn-secondary px-4 py-2 rounded-full text-xs font-bold">Sudah dibales</button>
+                    <select id="inbox-filter-platform" onchange="setInboxPlatform(this.value)" class="apple-input text-xs w-auto">
+                        <option value="ALL">Semua platform</option>
+                        <option value="YouTube">YouTube</option>
+                        <option value="Instagram">Instagram</option>
+                        <option value="Threads">Threads</option>
+                        <option value="TikTok">TikTok</option>
+                        <option value="Facebook">Facebook</option>
+                    </select>
+                    <select id="inbox-filter-account" onchange="setInboxAccount(this.value)" class="apple-input text-xs w-auto">
+                        <option value="ALL">Semua akun</option>
+                    </select>
+                    <select id="inbox-filter-sort" onchange="setInboxSort(this.value)" class="apple-input text-xs w-auto">
+                        <option value="newest">Terbaru dulu</option>
+                        <option value="oldest">Terlama dulu</option>
+                    </select>
+                    <input type="search" id="inbox-search" oninput="setInboxSearch(this.value)" class="apple-input text-xs flex-1 min-w-[140px]" placeholder="Cari pengirim / isi komentar / postingan...">
+                </div>
+
+                <!-- Daftar + panel percakapan. Mobile: panel menggantikan daftar. -->
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                    <div id="inbox-list-wrap" class="md:col-span-5">
+                        <div id="inbox-list-container" class="space-y-3"></div>
+                    </div>
+                    <div id="inbox-thread-container" class="hidden md:col-span-7"></div>
+                </div>
+            </div>
