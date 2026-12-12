@@ -1,0 +1,1 @@
+{"name":"contentplanz-api-worker","private":true,"scripts":{"check":"for f in $(find src test -name '*.js'); do node --check \"$f\" || exit 1; done; echo OK","test":"node --test test/*.test.js"},"type":"module"}
