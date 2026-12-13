@@ -6,6 +6,12 @@
 # token yang punya scope workflow). Selama file ini hanya ada di
 # workers/youtube-large-upload/, workflow TIDAK berjalan.
 #
+# Push langsung sudah dicoba 13 Des 2026 dan DITOLAK GitHub persis:
+# "refusing to allow an OAuth App to create or update workflow
+# `.github/workflows/youtube-large-upload.yml` without `workflow`
+# scope" — jadi pemasangan root menunggu Ferry (web UI / token
+# scope workflow). JANGAN klaim workflow ini sudah jalan.
+#
 # SENGAJA workflow_dispatch saja, TANPA schedule cron: antrean
 # produksi berisi job terjadwal masa depan dan cron worker baru
 # dinyalakan saat cutover Fase 8 atas keputusan Ferry. Antrean API
