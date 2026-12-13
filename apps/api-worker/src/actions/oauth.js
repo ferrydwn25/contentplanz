@@ -154,7 +154,7 @@ export function buildConnectUrl(env, platform, brand, base) {
     // Instagram Login langsung: authorize di instagram.com dengan
     // app ID Instagram (META_IG_APP_ID), callback /api/oauth seperti
     // platform lain — tanpa Facebook Page / Unified Login.
-    const clientId = env.META_IG_APP_ID;
+    const clientId = env.META_IG_APP_ID || env.META_APP_ID;
     if (!clientId) {
       throw new Error("META_IG_APP_ID_belum_diset");
     }
@@ -439,8 +439,8 @@ async function exchangeYouTube(env, code, redirectUri) {
 }
 
 async function exchangeInstagram(env, code, redirectUri) {
-  const clientId = env.META_IG_APP_ID;
-  const clientSecret = env.META_IG_APP_SECRET;
+  const clientId = env.META_IG_APP_ID || env.META_APP_ID;
+  const clientSecret = env.META_IG_APP_SECRET || env.META_APP_SECRET;
   if (!clientId || !clientSecret) {
     throw new Error("META_IG_APP_ID_atau_META_IG_APP_SECRET_belum_diset");
   }
