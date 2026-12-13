@@ -515,9 +515,10 @@ async function modeFeeds(ctx, allConns, platform) {
  * Persist metrik analytics (best-effort): content_metrics per
  * postingan + account_metrics snapshot harian. account_metrics
  * butuh account_id FK ke accounts — dicari per brand+platform
- * (username cocok diutamakan); bila tidak ada baris accounts,
- * snapshot dilewati dan dihitung di skippedAccountMetrics, bukan
- * mengarang account_id.
+ * (username cocok diutamakan); bila belum ada baris accounts
+ * untuk koneksi ini, barisnya dibuat otomatis (id deterministik
+ * per conn_id) supaya snapshot tidak lagi dilewati diam-diam.
+ * Baris accounts lama tidak diubah.
  */
 async function persistAnalytics(ctx, conn, { followers, totalViews, metricRows }) {
   const out = { contentMetrics: 0, accountMetrics: 0, skippedAccountMetrics: 0 };
@@ -531,12 +532,33 @@ async function persistAnalytics(ctx, conn, { followers, totalViews, metricRows }
       `select=account_id,username&brand_name=${eq(conn.brand_name)}&platform=${eq(conn.platform)}`
     )) || [];
   const strip = (s) => String(s || "").replace(/^@/, "").toLowerCase();
-  const account =
+  let account =
     accounts.find((a) => strip(a.username) === strip(conn.username)) ||
     (accounts.length === 1 ? accounts[0] : null);
   if (!account) {
-    out.skippedAccountMetrics = 1;
-    return out;
+    const accountId = conn.conn_id
+      ? `oauth_${conn.conn_id}`
+      : `oauth_${conn.brand_name}_${conn.platform}_${strip(conn.username)}`
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_");
+    await ctx.db.upsert(
+      "accounts",
+      [
+        {
+          account_id: accountId,
+          brand_name: conn.brand_name,
+          platform: conn.platform,
+          account_name: conn.username || null,
+          username: conn.username || null,
+          current_followers: followers ?? null,
+          account_status: "Connected",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      "account_id",
+      { returning: false }
+    );
+    account = { account_id: accountId, username: conn.username };
   }
   const date = jakartaParts().date;
   await ctx.db.upsert(
@@ -910,7 +932,93 @@ async function modeAnalytics(ctx, allConns) {
           } else if (m.name === "replies") {
             summary.totalComments += val;
             summary.byPlatform.Threads.engagement += val;
+          } else if (m.name === "reposts") {
+            summary.totalShares += val;
+            summary.byPlatform.Threads.engagement += val;
           }
+        }
+
+        // Metrik per postingan: daftar thread terbaru + insights
+        // tiap thread, disimpan ke content_metrics seperti platform
+        // lain. Best-effort — gagal di sini tidak membatalkan
+        // ringkasan level akun di atas.
+        try {
+          const listRes = await fetchWithTimeout(
+            "https://graph.threads.net/v1.0/me/threads" +
+              "?fields=id,text,timestamp,permalink&limit=10" +
+              `&access_token=${encodeURIComponent(token)}`
+          );
+          const listJson = await listRes.json().catch(() => ({}));
+          if (listJson.error) {
+            apiWarnings.push(
+              `Threads (${conn.username}): daftar postingan gagal: ${listJson.error.message}`
+            );
+          } else {
+            const posts = (listJson.data || []).slice(0, 10);
+            const insights = await Promise.all(
+              posts.map(async (post) => {
+                try {
+                  const insRes = await fetchWithTimeout(
+                    `https://graph.threads.net/v1.0/${encodeURIComponent(post.id)}/insights` +
+                      "?metric=views,likes,replies,reposts,quotes" +
+                      `&access_token=${encodeURIComponent(token)}`,
+                    {},
+                    8000
+                  );
+                  const insJson = await insRes.json().catch(() => ({}));
+                  const vals = {};
+                  for (const m of insJson.data || []) {
+                    vals[m.name] = parseInt(
+                      (m.total_value && m.total_value.value) ||
+                        (m.values && m.values[0] && m.values[0].value) ||
+                        0
+                    );
+                  }
+                  return vals;
+                } catch (e) {
+                  console.error(
+                    `Threads insights fetch failed for post ${post.id}:`,
+                    e.message
+                  );
+                  return {};
+                }
+              })
+            );
+            posts.forEach((post, idx) => {
+              const vals = insights[idx] || {};
+              const views = vals.views || 0;
+              const likes = vals.likes || 0;
+              const comments = vals.replies || 0;
+              const shares = (vals.reposts || 0) + (vals.quotes || 0);
+              const eng = likes + comments + shares;
+              summary.byPlatform.Threads.posts += 1;
+              summary.topPosts.push({
+                platform: "Threads",
+                brand: conn.brand_name,
+                title: (post.text || "Threads Post").slice(0, 55),
+                views,
+                engagement: eng,
+                er:
+                  views > 0 ? ((eng / views) * 100).toFixed(2) + "%" : "0.00%",
+                retention: "N/A",
+                retentionEstimated: true,
+              });
+              metricRows.push({
+                metric_id: `threads_${post.id}`,
+                brand_name: conn.brand_name,
+                platform: "Threads",
+                views,
+                likes,
+                comments,
+                shares,
+                published_at: post.timestamp || null,
+              });
+            });
+          }
+        } catch (e) {
+          apiWarnings.push(
+            `Threads (${conn.username}): metrik per postingan gagal: ${e.message}`
+          );
         }
       }
     } catch (err) {
