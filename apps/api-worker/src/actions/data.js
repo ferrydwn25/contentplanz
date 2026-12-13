@@ -298,6 +298,13 @@ async function bootstrap(ctx) {
     selectAll(ctx, "account_metrics", "order=created_at.asc"),
     selectAll(ctx, "feed_layout", "order=created_at.asc"),
   ]);
+  /* Koneksi yang sudah diputuskan tidak ikut ke frontend: barisnya
+     dipertahankan di DB (semantik GAS), tapi tidak boleh tampil
+     nempel di brand. */
+  const activeConnections = connections.filter((c) => {
+    const st = String(c.status || "").toLowerCase();
+    return st !== "disconnected" && st !== "removed";
+  });
   return {
     success: true,
     /* Kunci lama yang dipakai frontend (assets/inbox/notifications
@@ -306,7 +313,7 @@ async function bootstrap(ctx) {
     slots,
     contents,
     assets: media.slice().reverse(),
-    connections,
+    connections: activeConnections,
     inbox: inbox.slice().reverse(),
     notifications: notifications.slice().reverse(),
     /* Kunci baru (tambahan): */
@@ -318,7 +325,7 @@ async function bootstrap(ctx) {
     accountMetrics,
     scheduleSlots: slots,
     brandContext,
-    oauthConnections: connections,
+    oauthConnections: activeConnections,
     unifiedInbox: inbox,
     feedOrders,
     /* SENGAJA tanpa token. Frontend tidak butuh token. */

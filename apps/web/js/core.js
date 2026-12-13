@@ -252,7 +252,10 @@
             state.slots = res.slots || [];
             state.contents = res.contents || [];
             state.assets = res.assets || [];
-            state.connections = res.connections || [];
+            state.connections = (res.connections || []).filter(c => {
+                const st = String(c.status || '').toLowerCase();
+                return st !== 'disconnected' && st !== 'removed';
+            });
             state.inbox = res.inbox || [];
             /* Analitik per platform: bootstrap adalah SATU-SATUNYA jalur baca
              * Sheet ke frontend (gas-proxy GET hanya mengizinkan "bootstrap";
