@@ -470,7 +470,37 @@ async function exchangeInstagram(env, code, base) {
   const linkedPage = (igData.data || []).find(
     (page) => page.instagram_business_account
   );
-  if (!linkedPage) throw new Error("Akun_IG_Business_belum_tertaut_ke_Facebook_Page");
+  if (!linkedPage) {
+    // Fallback Unified Login tanpa izin Page (13 Des 2026): izin
+    // pages_* membuat dialog hanya menawarkan login Facebook bisnis,
+    // jadi konfigurasi tidak memintanya. Akun IG yang dipilih pengguna
+    // ada di granular_scopes token (target_ids instagram_basic).
+    const dbgRes = await fetchWithTimeout(
+      "https://graph.facebook.com/v21.0/debug_token" +
+        `?input_token=${encodeURIComponent(tokenData.access_token)}` +
+        `&access_token=${encodeURIComponent(clientId + "|" + clientSecret)}`,
+      {}, 15000);
+    const dbg = await dbgRes.json().catch(() => ({}));
+    const scopes = (dbg.data && dbg.data.granular_scopes) || [];
+    const igScope = scopes.find((g) => g.scope === "instagram_basic" && (g.target_ids || []).length);
+    const igId = igScope && igScope.target_ids[0];
+    if (!igId) throw new Error("Akun_IG_Business_belum_tertaut_ke_Facebook_Page");
+    const profRes = await fetchWithTimeout(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}?fields=username` +
+        `&access_token=${encodeURIComponent(tokenData.access_token)}`,
+      {}, 15000);
+    const prof = await profRes.json().catch(() => ({}));
+    if (!prof.username) throw new Error("Gagal_mengambil_username_Instagram");
+    return {
+      access_token: tokenData.access_token,
+      refresh_token: null,
+      expires_at: tokenData.expires_in
+        ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString()
+        : new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
+      platform_user_id: String(igId),
+      username: prof.username,
+    };
+  }
   return {
     access_token: tokenData.access_token,
     refresh_token: "",
