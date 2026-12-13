@@ -148,18 +148,21 @@ export function buildConnectUrl(env, platform, brand, base) {
 
   if (platform === "Instagram") {
     const clientId = env.META_APP_ID;
-    const configId = env.META_IG_CONFIG_ID;
-    if (!clientId || !configId) {
-      throw new Error("META_APP_ID_atau_META_IG_CONFIG_ID_belum_diset");
-    }
+    if (!clientId) throw new Error("META_APP_ID_belum_diset");
     const igRedirectUri = `${base}/`;
+    // Login klasik berbasis scope (13 Des 2026): konfigurasi Login for
+    // Business token pengguna sistem tidak membawa akun IG sama sekali
+    // (granular_scopes semua target 0, terbukti live), jadi tidak bisa
+    // dipakai. Scope klasik memberi token pengguna, /me/accounts
+    // menemukan Page + IG Business tertaut.
+    const scope = "pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages";
     return (
       "https://www.facebook.com/dialog/oauth" +
       `?client_id=${encodeURIComponent(clientId)}` +
-      `&config_id=${encodeURIComponent(configId)}` +
-      "&display=popup&override_default_response_type=true" +
+      `&scope=${encodeURIComponent(scope)}` +
+      "&display=popup" +
       `&redirect_uri=${encodeURIComponent(igRedirectUri)}` +
-      `&response_type=code&state=${state}&prompt=login`
+      `&response_type=code&state=${state}`
     );
   }
   if (platform === "Threads") {

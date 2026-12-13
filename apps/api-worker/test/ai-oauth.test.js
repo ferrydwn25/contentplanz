@@ -172,7 +172,7 @@ test("validasi state OAuth menolak platform tak dikenal/kadaluarsa/rusak", () =>
   assert.throws(() => parseAndValidateState(""), /STATE_tidak_valid/);
 });
 
-test("buildConnectUrl: Threads scope insights, IG config_id, env kosong gagal jelas", () => {
+test("buildConnectUrl: Threads scope insights, IG scope klasik, env kosong gagal jelas", () => {
   const base = "https://contentplanz.cv";
   const threads = buildConnectUrl(
     { THREADS_APP_ID: "tid" },
@@ -190,7 +190,8 @@ test("buildConnectUrl: Threads scope insights, IG config_id, env kosong gagal je
     base
   );
   assert.match(ig, /client_id=mid/);
-  assert.match(ig, /config_id=cfg/);
+  assert.match(ig, /scope=pages_show_list/);
+  assert.match(ig, /instagram_content_publish/);
   assert.match(ig, /redirect_uri=https%3A%2F%2Fcontentplanz\.cv%2F&/);
 
   assert.throws(
@@ -198,8 +199,8 @@ test("buildConnectUrl: Threads scope insights, IG config_id, env kosong gagal je
     /GOOGLE_CLIENT_ID_belum_diset/
   );
   assert.throws(
-    () => buildConnectUrl({ META_APP_ID: "mid" }, "Instagram", "Monacruz", base),
-    /META_IG_CONFIG_ID_belum_diset/
+    () => buildConnectUrl({}, "Instagram", "Monacruz", base),
+    /META_APP_ID_belum_diset/
   );
 });
 
