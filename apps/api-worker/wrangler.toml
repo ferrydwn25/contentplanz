@@ -19,11 +19,12 @@ run_worker_first = ["/api/*", "/health"]
 # src/index.js memanggil dispatcher yang sama dengan endpoint manual.
 # HANYA di produksi; staging sengaja tanpa cron supaya tidak dobel
 # publish dengan produksi lama.
-# Cron produksi DIMATIKAN sampai cutover penuh (13 Des 2026): domain
-# contentplanz.cv dibuka duluan, dispatcher lama tetap yang jalan
-# supaya tidak dobel publish. Nyalakan saat cutover:
-# [triggers]
-# crons = ["0 * * * *"]
+# Cron produksi DINYALAKAN saat cutover Fase 8 (13 Des 2026 malam,
+# perintah Ferry "gas fase 8"): dispatcher lama GitHub Actions
+# ferrydwn25/contentplan "Cron Publish" dimatikan lebih dulu dan
+# dibuktikan mati sebelum deploy ini, supaya tidak dobel publish.
+[triggers]
+crons = ["0 * * * *"]
 
 [vars]
 # Nilai non-rahasia saja. Secret diisi via dashboard Cloudflare /
