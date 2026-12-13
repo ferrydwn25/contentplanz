@@ -1,5 +1,5 @@
 /**
- * Tes murni Fase 2C: BestTime, stub learn_brand_style, validasi
+ * Tes murni Fase 2C: BestTime, learn_brand_style data kurang, validasi
  * state OAuth, AI tanpa GEMINI_API_KEY, Apify tanpa token, dan
  * simpan metrik/koneksi dengan db palsu. TIDAK memanggil API
  * platform/Gemini/Apify live.
@@ -132,13 +132,25 @@ test("saveContentMetrics: upsert per instagram_media_id, content_id FK aman", as
 
 /* --------------------------- learn_brand_style --------------------------- */
 
-test("learn_brand_style gagal jujur (stub v17)", async () => {
+test("learn_brand_style: caption <3 gagal jujur belum cukup data", async () => {
+  const db = {
+    async select() {
+      return [
+        { caption: "Caption satu #parfum", content_status: "Published" },
+        { caption: "Caption dua", content_status: "Published" },
+      ];
+    },
+    async selectOne() { return null; },
+    async update() { throw new Error("tidak boleh menyimpan"); },
+    async insert() { throw new Error("tidak boleh menyimpan"); },
+  };
   const res = await aiActions.learn_brand_style(
-    { env: {}, db: {}, user: { email: "a@b.c" } },
+    { env: {}, db, user: { email: "a@b.c" } },
     { brandName: "Monacruz" }
   );
   assert.equal(res.success, false);
-  assert.match(res.error, /belum diimplementasikan/);
+  assert.match(res.error, /Belum cukup data/);
+  assert.match(res.error, /baru 2 caption/);
 });
 
 /* ------------------------------- OAuth ------------------------------- */

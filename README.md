@@ -12,8 +12,10 @@ seluruh artefak aplikasi tinggal di satu tempat.
 - `apps/api/` — backend API (`api/` handler + `lib/` modul publish
   per platform).
 - `workers/youtube-large-upload/` — worker upload video besar YouTube
-  (GitHub Actions). Workflow sengaja bersarang di folder ini supaya
-  tidak berjalan otomatis sebelum cutover.
+  (GitHub Actions), diarahkan ke API baru sejak Fase 6
+  (`CONTENTPLANZ_API_URL` + `WORKER_API_SECRET`). Workflow root
+  dispatch-only sampai cutover cron Fase 8; template + instruksi
+  pemasangan ada di folder worker.
 - `gas-archive/` — arsip read-only kode Google Apps Script live dan
   header Google Sheets per 11 Desember 2026 (sumber kebenaran perilaku
   produksi lama). Lihat README di folder itu.

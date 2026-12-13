@@ -34,6 +34,7 @@ src/router.js           registry action, SERVER_ONLY, NOT_PORTED, auth
 src/lib/util.js         json, timeout, normalizeTime, backoff, Jakarta
 src/lib/supabase.js     klien PostgREST + RPC + verifikasi JWT
 src/lib/tokens.js       oauth_connections/oauth_tokens, resolusi conn_id
+src/lib/gas-bridge.js   jembatan GAS transisi (Drive privat, Fase 6)
 src/actions/data.js     bootstrap, CRUD, composer, slot, media, profil
 src/actions/inbox.js    unified inbox
 src/actions/projects.js kanban proyek + approval
@@ -54,10 +55,10 @@ RPC Postgres di `supabase/migrations/0002_rpc.sql` (sudah diterapkan):
 
 ## Cakupan action
 
-67 action POST + 14 action GET GAS = 81 nama lama. Hasilnya:
-**75 terimplementasi penuh, 3 stub jujur, 3 sengaja tidak diport**,
-ditambah 2 action baru (`get_profile`, `import_oauth_tokens_from_gas`).
-Total terdaftar di router: 80.
+67 action POST + 14 action GET GAS = 81 nama lama. Hasilnya sejak
+Fase 6 (13 Des 2026): **78 terimplementasi, 0 stub, 3 sengaja tidak
+diport**, ditambah 2 action baru (`get_profile`,
+`import_oauth_tokens_from_gas`). Total terdaftar di router: 80.
 Tidak ada action yang hilang diam-diam.
 
 ### Terimplementasi (75)
@@ -68,7 +69,9 @@ Data/bootstrap: `get_data`, `get_dashboard_data`, `get_stats`,
 `analytics`, `save_composer_post`, `delete_post`, `save_brand_context`,
 `delete_brand_context`, `add_slot`, `toggle_slot`, `delete_slot`,
 `upload_asset` (Supabase Storage bila bucket dikonfigurasi, selain itu
-gagal jujur), `delete_asset`, `create`, `update`, `delete` (CRUD
+gagal jujur), `init_drive_upload`/`finalize_drive_upload` (proxy
+jembatan GAS, cap 5 GB; finalize juga upsert `media_library`
+Supabase), `delete_asset`, `create`, `update`, `delete` (CRUD
 generik dengan allowlist; tabel sensitif ditolak), `mark_notification_read`,
 `save_campaign`, `save_feed_order`, `get_feed_order`.
 
@@ -92,7 +95,9 @@ OAuth: `get_oauth_connections`, `save_oauth_connection`*,
 
 AI: `ai_caption`, `ai_chat`, `ai_improve`, `ai_list_conversations`,
 `ai_get_conversation`, `ai_delete_conversation`, `generate_ai_content`,
-`generate_batch`, `inbox_ai_draft`.
+`generate_batch`, `learn_brand_style` (pola gaya dari caption brand:
+Gemini bila key ada, ringkasan statistik jujur bila tidak; <3 caption
+gagal belum cukup data), `inbox_ai_draft`.
 
 BestTime: `get_best_time`, `save_content_metrics`*.
 
@@ -102,12 +107,16 @@ mode
 `sync_metrics` di social-sync (direncanakan BestTime.gs, belum pernah
 ada di lama).
 
-### Stub jujur (3) — mengembalikan kegagalan jelas, tidak pura-pura sukses
+### Jembatan GAS (Fase 6, transisi sampai Fase 10)
 
-| Action | Alasan |
-|---|---|
-| `init_drive_upload`, `finalize_drive_upload` | Upload resumable Google Drive tidak diport; Worker tidak punya kredensial Drive Ferry. Pengganti: `upload_asset` ke Supabase Storage / direct upload YouTube dari browser. |
-| `learn_brand_style` | Memang stub di GAS v17 produksi; dipertahankan jujur. |
+Worker tidak punya kredensial Drive Ferry, jadi tiga jalur masih
+meminjam GAS produksi lama lewat `src/lib/gas-bridge.js`
+(`GAS_EXEC_URL` + `GAS_API_SECRET`, pasangan env yang sama dengan
+impor token): `get_youtube_source` untuk Drive privat (mode large +
+downloadUrl + accessToken, atau base64), byte TikTok/IG dari Drive
+privat, dan `init_drive_upload`/`finalize_drive_upload`. Jembatan
+gagal = error jelas retryable, bukan sukses kosong. Fase 10 mencabut
+env ini; sebelum itu pengganti Drive langsung harus siap.
 
 ### Sengaja tidak diport (3)
 
@@ -171,15 +180,20 @@ Instagram `<PUBLIC_BASE_URL>/` (root).
 
 ## Batas yang diketahui (belum terbukti / gap cutover)
 
-- Belum ada publish live dari Worker ke 4 platform; belum ada deploy.
-- Byte video hanya dari URL publik. Tautan Drive privat tidak bisa
-  diambil Worker (tidak ada kredensial Drive): YouTube mengantre ke
-  worker GitHub Actions, TikTok/IG gagal jelas. Kontrak
-  `get_youtube_source` lama (`downloadUrl+accessToken` gaya GAS) harus
-  disesuaikan di worker GitHub Actions sebelum diarahkan ke sini.
-- `autoQueue` pada `save_composer_post` tidak dibalik seperti router
-  GAS arsip (`!body.autoQueue`); `true` = cari slot kosong. Bila
-  perilaku live ternyata terbalik, ini perubahan yang disengaja.
+- Byte Drive privat bergantung jembatan GAS (lihat di atas) sampai
+  Fase 10. Worker video besar GitHub Actions sudah diarahkan ke API
+  ini (`CONTENTPLANZ_API_URL` + `WORKER_API_SECRET`, fallback GAS
+  lama); antrean menghormati jadwal Asia/Jakarta + `next_retry_at`
+  (job masa depan tidak di-claim lebih awal). Workflow root-nya
+  dispatch-only sampai cutover cron Fase 8.
+- `autoQueue` pada `save_composer_post` SENGAJA tidak dibalik seperti
+  router GAS arsip (`!body.autoQueue`): `true` (tombol antre) = cari
+  slot kosong berikutnya, `false` (tombol manual) = tidak
+  menjadwalkan. Keputusan Fase 6; membaliknya membuat label tombol
+  berlawanan dengan perilaku. Dibuktikan tes unit.
+- Upload aset kecil (<=3 MB, base64 `upload_asset`) masih butuh
+  `SUPABASE_STORAGE_BUCKET`; file >3 MB memakai resumable Drive
+  (cap 5 GB) lewat jembatan GAS.
 - Frontend belum diuji terhadap null/boolean asli Postgres (pengganti
   `''`/`'TRUE'` Sheets) dan JWT Supabase Auth.
 
@@ -187,5 +201,5 @@ Instagram `<PUBLIC_BASE_URL>/` (root).
 
 ```
 npm run check   # node --check semua file src+test
-npm test        # node --test, 42 tes, db palsu, tanpa panggilan live
+npm test        # node --test, db palsu/mock fetch, tanpa panggilan live
 ```

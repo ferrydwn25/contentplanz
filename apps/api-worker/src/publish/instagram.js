@@ -8,8 +8,11 @@
  * Beda dari versi lama:
  * - Tanpa Buffer: byte resumable di-streaming per chunk 8 MB dari
  *   sumber URL publik (Range bila didukung) lewat openByteSource
- *   di youtube.js. File Drive privat tidak bisa dibaca Worker
- *   (tanpa kredensial Drive) dan ditolak jelas, bukan dikarang.
+ *   di youtube.js. File Drive privat diambil lewat jembatan GAS
+ *   (Fase 6, lib/gas-bridge.js) lalu di-stream resumable dengan
+ *   header Authorization dari GAS; jembatan gagal = gagal jelas
+ *   retryable. (Kode disiapkan Fase 6; tes live IG di luar cakupan
+ *   cutover atas keputusan Ferry 13 Des 2026.)
  * - Carousel ditambahkan (modul lama belum punya): anak kontainer
  *   is_carousel_item=true lalu kontainer induk media_type=CAROUSEL.
  *   Sumber daftar media: post.carousel_urls / post.media_urls
@@ -18,11 +21,13 @@
  *   sebelumnya dilanjutkan polling/publish-nya, bukan buat baru.
  */
 import { fetchWithTimeout } from "../lib/util.js";
+import { decodeBase64, fetchDriveSource } from "../lib/gas-bridge.js";
 import {
   bytesSource,
   isDriveUrl,
   isPublicUrl,
   openByteSource,
+  parseDriveFileId,
   truncate,
 } from "./youtube.js";
 
@@ -418,12 +423,34 @@ export async function publishInstagram(ctx, post, { conn, accessToken }) {
       ...(isPublicHttpsUrl(thumbnailUrl) ? { coverUrl: thumbnailUrl } : {}),
     };
   } else if (isDriveUrl(videoUrl)) {
-    return {
-      ok: false,
-      reason: "sumber_video_drive_tidak_tersedia",
-      detail: "Video Instagram dari Drive privat tidak bisa dibaca Worker (tanpa kredensial Drive). Pakai URL video publik.",
-      retryable: false,
-    };
+    // Drive privat: byte lewat jembatan GAS, upload resumable Meta.
+    const fileId = parseDriveFileId(videoUrl);
+    if (!fileId) {
+      return { ok: false, reason: "video_url_tidak_valid", detail: "video_url Instagram tautan Drive tanpa id file yang bisa dibaca.", retryable: false };
+    }
+    try {
+      const src = await fetchDriveSource(ctx.env, fileId, {
+        fetchImpl: ctx.fetchImpl,
+      });
+      const videoSource = src.downloadUrl
+        ? await openByteSource(src.downloadUrl, {
+            headers: src.accessToken
+              ? { Authorization: `Bearer ${src.accessToken}` }
+              : {},
+          })
+        : bytesSource(decodeBase64(src.base64), src.mimeType);
+      input = {
+        accessToken, igUserId, caption, mediaType: "REELS", videoSource,
+        ...(isPublicHttpsUrl(thumbnailUrl) ? { coverUrl: thumbnailUrl } : {}),
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        reason: "gagal_mengambil_video_dari_drive",
+        detail: truncate(e.message, 400),
+        retryable: true,
+      };
+    }
   } else if (isPublicUrl(videoUrl)) {
     // URL publik non-HTTPS: Meta tidak bisa mengunduhnya sebagai
     // video_url, tapi server bisa mengambil byte-nya untuk resumable.

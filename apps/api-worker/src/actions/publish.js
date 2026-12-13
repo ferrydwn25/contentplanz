@@ -56,6 +56,7 @@ import {
   publishYouTube,
   truncate,
 } from "../publish/youtube.js";
+import { fetchDriveSource } from "../lib/gas-bridge.js";
 import { publishThreads } from "../publish/threads.js";
 import { publishInstagram } from "../publish/instagram.js";
 import { publishTikTok } from "../publish/tiktok.js";
@@ -207,19 +208,52 @@ export async function markPublishResult(ctx, body) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Keputusan klaim murni (semantik claimLargeUpload v17): hanya dari
- * Ready/Retry, atau Uploading yang klaimnya basi (>60 menit tanpa
- * kabar worker_last_seen/worker_claimed_at). Selain itu
- * already_claimed. Diekspor untuk tes.
+ * Instant UTC dari scheduled_date+scheduled_time Asia/Jakarta
+ * (UTC+7 tetap, tanpa DST). null bila tanggal tidak valid/kosong.
+ * Jam kosong = awal hari Jakarta. Diekspor untuk tes.
+ */
+export function scheduledInstantUtc(row) {
+  const date = String((row && row.scheduled_date) || "").slice(0, 10);
+  const m = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const time = normalizeTime(row.scheduled_time) || "00:00";
+  const [hh, mm] = time.split(":").map(Number);
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hh - 7, mm);
+}
+
+/**
+ * Keputusan klaim murni (semantik claimLargeUpload v17 + gerbang
+ * jadwal Fase 6): hanya dari Ready/Retry, atau Uploading yang
+ * klaimnya basi (>60 menit tanpa kabar worker_last_seen/
+ * worker_claimed_at). Selain itu already_claimed.
+ *
+ * Gerbang waktu (temuan live 13 Des 2026: job Ready terjadwal besok
+ * ikut antrean dan bisa ter-claim sehari lebih awal):
+ * - scheduled_date/time Asia/Jakarta di masa depan = belum waktunya,
+ *   tidak boleh di-claim. Job tanpa jadwal tetap boleh.
+ * - Retry menghormati next_retry_at: sebelum instant itu, tidak
+ *   boleh di-claim lagi (backoff mark_publish_result).
+ * Diekspor untuk tes.
  */
 export function decideClaim(row, now = new Date()) {
   if (!row) return { allowed: false, error: "Konten tidak ditemukan." };
   const status = String(row.content_status || "");
-  if (status === "Ready" || status === "Retry") return { allowed: true };
-  if (status === "Uploading") {
-    const seen = new Date(row.worker_last_seen || row.worker_claimed_at || 0).getTime();
-    if (!seen || now.getTime() - seen > STALE_CLAIM_MS) return { allowed: true, stale: true };
+  if (!["Ready", "Retry", "Uploading"].includes(status)) {
+    return { allowed: false, error: "already_claimed" };
   }
+  const dueAt = scheduledInstantUtc(row);
+  if (dueAt !== null && dueAt > now.getTime()) {
+    return { allowed: false, error: "belum_waktunya", due_at: new Date(dueAt).toISOString() };
+  }
+  if (status === "Retry" && row.next_retry_at) {
+    const retryAt = new Date(row.next_retry_at).getTime();
+    if (!Number.isNaN(retryAt) && retryAt > now.getTime()) {
+      return { allowed: false, error: "belum_waktunya", due_at: new Date(retryAt).toISOString() };
+    }
+  }
+  if (status === "Ready" || status === "Retry") return { allowed: true };
+  const seen = new Date(row.worker_last_seen || row.worker_claimed_at || 0).getTime();
+  if (!seen || now.getTime() - seen > STALE_CLAIM_MS) return { allowed: true, stale: true };
   return { allowed: false, error: "already_claimed" };
 }
 
@@ -229,6 +263,16 @@ export async function claimLargeUpload(ctx, body) {
   const runId = String(pick(p, "run_id", "runId") || "");
   if (!contentId) return fail("content_id wajib diisi.");
   if (!runId) return fail("run_id wajib diisi.");
+  // Gerbang jadwal/backoff dicek di sini juga, bukan hanya saat
+  // menyusun antrean: RPC claim_large_upload tidak mengenal jadwal,
+  // jadi claim langsung ke job masa depan harus ditolak sebelum RPC.
+  const existing = await getContent(ctx.db, contentId).catch(() => null);
+  if (existing) {
+    const decision = decideClaim(existing);
+    if (!decision.allowed && decision.error === "belum_waktunya") {
+      return { success: false, error: "belum_waktunya", due_at: decision.due_at };
+    }
+  }
   try {
     const rpcResult = await ctx.db.rpc("claim_large_upload", {
       p_content_id: contentId,
@@ -386,17 +430,17 @@ async function markUploadProgress(ctx, body) {
 /* ------------------------------------------------------------------ */
 
 /**
- * get_youtube_source, semantik v17: file <=100 MB mode base64,
- * >100 MB mode large. Byte hanya bisa diambil Worker dari URL
- * publik (video_url/media_url non-Drive, atau media_library yang
- * file_url-nya publik). Tautan Drive privat: Worker tidak punya
- * kredensial Drive Ferry, jadi dikembalikan mode large dengan
- * fileId saja dan catatan jelas; downloadUrl/accessToken gaya GAS
- * lama TIDAK dikarang. Worker GitHub Actions lama mengharapkan
- * downloadUrl+accessToken, jadi kontrak itu harus disesuaikan saat
- * cutover (beri Worker kredensial Drive, atau ubah worker membaca
- * mode large/base64).
- * Base64 dibatasi 32 MB demi memori Worker; di atas itu mode large.
+ * get_youtube_source (server-only), kontrak worker video besar:
+ * - URL publik non-Drive: file <=100 MB mode base64 (dibatasi 32 MB
+ *   demi memori Worker), di atas itu mode large + downloadUrl publik
+ *   (tanpa accessToken).
+ * - Drive privat (Fase 6): Worker tidak punya kredensial Drive
+ *   Ferry, jadi sumber diambil lewat jembatan GAS
+ *   (lib/gas-bridge.js, jalur transisi sampai Fase 10) dan
+ *   diteruskan apa adanya: mode large + downloadUrl + accessToken +
+ *   fileSize + mimeType + fileName, atau mode base64 bila GAS
+ *   menjawab begitu (arsip v17, file <=100 MB). Jembatan gagal =
+ *   success:false dengan pesan jelas, bukan sukses kosong.
  */
 async function getYouTubeSource(ctx, body) {
   const p = payloadOf(body);
@@ -426,15 +470,39 @@ async function getYouTubeSource(ctx, body) {
     } catch { /* media_library opsional */ }
   }
   if (!sourceUrl || isDriveUrl(sourceUrl) || !isPublicUrl(sourceUrl)) {
-    return {
-      success: true,
-      mode: "large",
-      fileId,
-      fileName: "",
-      mimeType: "video/mp4",
-      fileSize: 0,
-      note: "Byte Drive privat tidak bisa diambil Worker (tanpa kredensial Drive); worker harus mengunduh sendiri dari Drive memakai fileId.",
-    };
+    if (!fileId) {
+      return fail("Sumber video bukan URL publik dan tidak berisi id file Drive yang bisa dibaca.");
+    }
+    try {
+      const src = await fetchDriveSource(ctx.env, fileId, {
+        fetchImpl: ctx.fetchImpl,
+      });
+      if (src.mode === "base64") {
+        return {
+          success: true,
+          mode: "base64",
+          base64: src.base64,
+          fileId,
+          fileName: src.fileName,
+          mimeType: src.mimeType,
+          fileSize: src.fileSize,
+        };
+      }
+      return {
+        success: true,
+        mode: "large",
+        fileId,
+        fileName: src.fileName,
+        mimeType: src.mimeType,
+        fileSize: src.fileSize,
+        downloadUrl: src.downloadUrl,
+        ...(src.accessToken ? { accessToken: src.accessToken } : {}),
+      };
+    } catch (e) {
+      return fail(
+        "gagal_mengambil_video_dari_drive: " + truncate(e.message, 300)
+      );
+    }
   }
   let source;
   try {

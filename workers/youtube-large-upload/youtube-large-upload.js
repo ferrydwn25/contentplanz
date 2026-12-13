@@ -2,53 +2,55 @@
 /**
  * YOUTUBE LARGE UPLOAD — GitHub Actions worker (ContentPlanz)
  *
- * Mengunggah SATU video besar (>100 MB) per run dari Google Drive privat
- * ke YouTube via resumable upload, lalu menandai hasilnya di GAS.
+ * Mengunggah SATU video besar (>100 MB, atau baris large_upload
+ * eksplisit berapa pun ukurannya) per run ke YouTube via resumable
+ * upload, lalu menandai hasilnya di API ContentPlanz.
  *
- * STAGING: file ini disimpan di
- *   youtube-large-worker/src/scripts/youtube-large-upload.js
- * dan di repo menjadi `scripts/youtube-large-upload.js` (dijalankan dari
- * workflow `.github/workflows/youtube-large-upload.yml` sebagai
- * `node scripts/youtube-large-upload.js`).
- *
- * KONTRAK (dibangun bersama builder GAS + patch dispatcher, 4 Des 2026):
- * - LARGE_VIDEO_BYTES = 100 MB. Video di atas itu ditangani worker ini;
- *   dispatcher Vercel (api/cron-publish.js) TIDAK PERNAH menyentuhnya.
- * - GAS actions (POST, secret-authenticated, server-to-server saja):
- *   get_large_upload_queue, claim_large_upload, get_youtube_source,
- *   get_youtube_access_token, mark_upload_progress, mark_publish_result.
- * - Worker TIDAK PERNAH me-refresh token YouTube via GAS (refresh sisi
- *   GAS tidak bisa jalan: GOOGLE_CLIENT_ID/SECRET tidak ada di Script
- *   Properties). Token diambil dari get_youtube_access_token — token
- *   yang dijaga tetap segar oleh refresh Vercel.
- * - Metadata, parse id Drive, dan penanganan 308 disalin (mirror) dari
- *   dispatcher api/cron-publish.js commit 7d6b8b83: title fallback
+ * KONTRAK (Fase 6, 13 Des 2026 — API baru contentplanz.cv):
+ * - LARGE_VIDEO_BYTES = 100 MB. Video di atas itu ditangani worker
+ *   ini; dispatcher tidak pernah menyentuhnya.
+ * - Actions (POST {secret, action, ...} + header Authorization
+ *   Bearer, server-to-server saja): get_large_upload_queue,
+ *   claim_large_upload, get_youtube_source {fileId, content_id},
+ *   get_youtube_access_token, mark_upload_progress,
+ *   mark_publish_result. Antrean hanya berisi job yang sudah
+ *   waktunya (jadwal Asia/Jakarta + next_retry_at dihormati API).
+ * - get_youtube_source menerima tiga bentuk sumber:
+ *   mode large + downloadUrl + accessToken (Drive privat via
+ *   jembatan GAS di API), mode large + downloadUrl saja (URL
+ *   publik), dan mode base64 (file kecil; di-decode ke file temp).
+ * - Worker TIDAK PERNAH me-refresh token YouTube sendiri; token
+ *   diambil dari get_youtube_access_token (API me-refresh bila perlu).
+ * - Metadata, parse id Drive, dan penanganan 308: title fallback
  *   (content_title / baris pertama caption / "Video ContentPlan",
  *   maks 100), description caption + hashtag maks 5000, tags total
  *   maks 500, privacy default private, madeForKids boolean.
  *   Tanpa categoryId, tanpa thumbnail.
  *
  * ENV (dari GitHub repo secrets, TIDAK PERNAH di-hardcode):
- *   GAS_WEB_APP_URL, GAS_API_SECRET (wajib)
- *   YT_LARGE_CHUNK_MB (opsional, default 8; harus kelipatan 256 KB)
+ *   CONTENTPLANZ_API_URL (mis. https://contentplanz.cv/api) +
+ *   WORKER_API_SECRET — jalur utama Fase 6.
+ *   Fallback lama: GAS_WEB_APP_URL + GAS_API_SECRET (kontrak GAS,
+ *   bentuk action sama) bila env baru belum diisi.
+ *   YT_LARGE_CHUNK_MB (opsional, default 8; kelipatan 256 KB)
  *   YT_LARGE_BUDGET_MIN (opsional, default 270 = 4,5 jam)
  *
  * KELUAR (exit code):
- *   0 = published, ATAU antrean kosong, ATAU safety valve video kecil.
+ *   0 = published, ATAU antrean kosong, ATAU claim gagal/belum
+ *       waktunya (run berikutnya boleh mencoba lagi).
  *   1 = job gagal (retryable/permanen) atau error infrastruktur.
- *   Claim gagal = 0 (run berikutnya boleh mencoba lagi).
  *
- * KEAMANAN LOG: token, secret, session URI, dan URL GAS TIDAK PERNAH
- * ditulis ke log — log hanya content_id, ukuran, offset, dan reason.
+ * KEAMANAN LOG: token, secret, session URI, dan URL API TIDAK
+ * PERNAH ditulis ke log — log hanya content_id, ukuran, offset,
+ * dan reason.
  *
- * DISK: video diunduh dulu ke SATU file temp (streaming, tidak pernah
- * dibuffer utuh di memori). Runner GitHub-hosted muat satu file temp
- * sampai 5 GB; file temp SELALU dihapus di finally, sukses maupun gagal.
+ * DISK: video diunduh/di-decode dulu ke SATU file temp (streaming,
+ * tidak pernah dibuffer utuh di memori; base64 memang sudah utuh di
+ * memori dari respons API). Runner GitHub-hosted muat satu file
+ * temp sampai 5 GB; file temp SELALU dihapus di finally.
  *
  * Node.js 20, hanya built-in (fetch/fs/stream/os/path) — tanpa
- * dependensi baru. CommonJS (require): repo tidak punya package.json
- * "type": "module" di root, jadi `node scripts/...` memperlakukan .js
- * sebagai CommonJS.
+ * dependensi. CommonJS (require).
  */
 'use strict';
 
@@ -77,8 +79,8 @@ const RETRY_AFTER_MS = 60 * 60 * 1000;
 const YT_UPLOAD_ENDPOINT = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 
 /* Diisi main() dari env setelah validasi. */
-let GAS_URL = '';
-let GAS_SECRET = '';
+let API_URL = '';
+let API_SECRET = '';
 
 function truncate(str, max) {
   const s = String(str == null ? '' : str);
@@ -132,17 +134,22 @@ async function readJson(res) {
   }
 }
 
-/* POST satu action GAS. Lempar Error bila HTTP gagal / success:false. */
-async function gasPost(action, payload) {
-  const res = await fetchWithTimeout(GAS_URL, {
+/* POST satu action API. Auth ganda: header Bearer + body.secret
+ * (API baru menerima keduanya; GAS lama membaca body.secret).
+ * Lempar Error bila HTTP gagal / success:false. */
+async function apiPost(action, payload) {
+  const res = await fetchWithTimeout(API_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ secret: GAS_SECRET, action, ...(payload || {}) })
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + API_SECRET
+    },
+    body: JSON.stringify({ secret: API_SECRET, action, ...(payload || {}) })
   }, GAS_TIMEOUT_MS);
   const data = await readJson(res);
   if (!res.ok || !data || data.success === false) {
     const msg = (data && data.error) ? String(data.error) : ('HTTP ' + res.status);
-    throw new Error('GAS ' + action + ' gagal: ' + msg);
+    throw new Error('API ' + action + ' gagal: ' + msg);
   }
   return data;
 }
@@ -152,7 +159,7 @@ async function gasPost(action, payload) {
  * progress dalam status itu. */
 async function markProgress(contentId, sessionUri, uploadedBytes, runId) {
   try {
-    await gasPost('mark_upload_progress', {
+    await apiPost('mark_upload_progress', {
       content_id: contentId,
       ...(sessionUri ? { session_uri: sessionUri } : {}),
       uploaded_bytes: uploadedBytes,
@@ -163,10 +170,18 @@ async function markProgress(contentId, sessionUri, uploadedBytes, runId) {
   }
 }
 
-/* Tandai hasil akhir (best-effort). publish_attempts dinaikkan GAS. */
+/* Tandai hasil akhir (best-effort). publish_attempts dinaikkan API.
+ * success/error eksplisit disertakan supaya API baru dan GAS lama
+ * sama-sama membaca maksudnya tanpa menebak dari status. */
 async function markResult(contentId, status, extra) {
   try {
-    await gasPost('mark_publish_result', { content_id: contentId, status, ...(extra || {}) });
+    await apiPost('mark_publish_result', {
+      content_id: contentId,
+      status,
+      success: status === 'Published',
+      ...((extra && extra.publish_error) ? { error: extra.publish_error } : {}),
+      ...(extra || {})
+    });
   } catch (e) {
     console.error(`[yt-large] mark_publish_result gagal ${contentId}: ${e.message}`);
   }
@@ -446,13 +461,15 @@ async function uploadChunk(sessionUri, tokenState, fh, start, chunkLen, total) {
   }
 }
 
-/* Unduh file Drive ke file temp (streaming; tidak pernah dibuffer utuh).
- * Lempar UploadError retryable bila ukuran akhir tidak sama dengan fileSize. */
-async function downloadDriveFile(downloadUrl, driveToken, destPath, expectedSize, onProgress) {
+/* Unduh sumber video ke file temp (streaming; tidak pernah dibuffer
+ * utuh). Token opsional: Drive privat membutuhkannya, URL publik
+ * tidak. Lempar UploadError retryable bila ukuran akhir tidak sama
+ * dengan fileSize. */
+async function downloadSourceFile(downloadUrl, accessToken, destPath, expectedSize, onProgress) {
   let res;
   try {
     res = await fetch(downloadUrl, {
-      headers: { Authorization: 'Bearer ' + driveToken },
+      headers: accessToken ? { Authorization: 'Bearer ' + accessToken } : {},
       redirect: 'follow'
     });
   } catch (e) {
@@ -507,13 +524,15 @@ function logProgress(uploaded, total, startedAt) {
 async function main() {
   const startedAt = Date.now();
 
-  /* 1. Env — fail fast bila secret belum diset. */
-  GAS_URL = process.env.GAS_WEB_APP_URL || '';
-  GAS_SECRET = process.env.GAS_API_SECRET || '';
-  if (!GAS_URL || !GAS_SECRET) {
-    console.error('[yt-large] GAS_WEB_APP_URL dan GAS_API_SECRET wajib diisi lewat GitHub repo secrets (tidak boleh di-hardcode).');
+  /* 1. Env — jalur utama API baru, fallback kontrak GAS lama.
+   * Fail fast bila keduanya belum diset. */
+  API_URL = process.env.CONTENTPLANZ_API_URL || process.env.GAS_WEB_APP_URL || '';
+  API_SECRET = process.env.WORKER_API_SECRET || process.env.GAS_API_SECRET || '';
+  if (!API_URL || !API_SECRET) {
+    console.error('[yt-large] CONTENTPLANZ_API_URL + WORKER_API_SECRET (atau fallback GAS_WEB_APP_URL + GAS_API_SECRET) wajib diisi lewat GitHub repo secrets (tidak boleh di-hardcode).');
     return 1;
   }
+  console.log('[yt-large] API: ' + (process.env.CONTENTPLANZ_API_URL ? 'ContentPlanz baru' : 'GAS lama (fallback)'));
 
   /* Chunk: harus kelipatan 256 KB; dibulatkan ke bawah bila perlu. */
   let chunkMb = Number(process.env.YT_LARGE_CHUNK_MB || DEFAULT_CHUNK_MB);
@@ -531,9 +550,9 @@ async function main() {
   /* 2. Ambil antrean (maks 5, tertua dulu — diurutkan GAS). */
   let queueData;
   try {
-    queueData = await gasPost('get_large_upload_queue', {});
+    queueData = await apiPost('get_large_upload_queue', {});
   } catch (e) {
-    console.error('[yt-large] tidak bisa mengambil antrean dari GAS: ' + e.message);
+    console.error('[yt-large] tidak bisa mengambil antrean dari API: ' + e.message);
     return 1;
   }
   const queue = Array.isArray(queueData.queue) ? queueData.queue : [];
@@ -551,9 +570,9 @@ async function main() {
   }
   console.log(`[yt-large] job ${contentId} (brand ${String(job.brand_name || '')}, antrean ${queue.length}) run ${runId}`);
   try {
-    await gasPost('claim_large_upload', { content_id: contentId, run_id: runId });
+    await apiPost('claim_large_upload', { content_id: contentId, run_id: runId });
   } catch (e) {
-    /* Claim gagal (sudah diklaim run lain / GAS menolak) -> lewati run ini. */
+    /* Claim gagal (sudah diklaim run lain / belum waktunya) -> lewati run ini. */
     console.log(`[yt-large] claim gagal untuk ${contentId}: ${e.message} — lewati run ini.`);
     return 0;
   }
@@ -566,22 +585,25 @@ async function main() {
   let uploadedBytes = Number(job.uploaded_bytes || 0);
   if (!isFinite(uploadedBytes) || uploadedBytes < 0) uploadedBytes = 0;
   try {
-    /* 4. Id file Drive dari video_url. */
+    /* 4. Id file Drive dari video_url (boleh kosong untuk URL
+     * publik: API menyelesaikan sumber dari content_id). */
     const fileId = parseDriveFileId(job.video_url);
-    if (!fileId) {
-      throw new UploadError('video_tidak_ditemukan', 'video_url tidak berisi id file Drive yang bisa dibaca.', false);
-    }
 
-    /* 5. Sumber video privat via GAS. */
+    /* 5. Sumber video via API (Drive privat diteruskan jembatan
+     * GAS di sisi API; URL publik/base64 juga diterima). */
     let source;
     try {
-      source = await gasPost('get_youtube_source', { fileId });
+      source = await apiPost('get_youtube_source', { fileId, content_id: contentId });
     } catch (e) {
       throw new UploadError('gagal_mengambil_video_dari_drive', truncate(e.message, 300), true);
     }
-    const fileSize = Number(source.fileSize || 0);
-    if (!fileSize || !isFinite(fileSize) || fileSize <= 0 || !source.downloadUrl || !source.accessToken) {
-      throw new UploadError('gagal_mengambil_video_dari_drive', 'GAS tidak mengembalikan sumber video yang valid (fileSize/downloadUrl/accessToken).', true);
+    const isBase64 = source.mode === 'base64' && typeof source.base64 === 'string' && source.base64.length > 0;
+    let fileSize = Number(source.fileSize || 0);
+    if (isBase64 && (!fileSize || !isFinite(fileSize) || fileSize <= 0)) {
+      fileSize = Buffer.byteLength(source.base64, 'base64');
+    }
+    if (!fileSize || !isFinite(fileSize) || fileSize <= 0 || (!source.downloadUrl && !isBase64)) {
+      throw new UploadError('gagal_mengambil_video_dari_drive', 'API tidak mengembalikan sumber video yang valid (fileSize + downloadUrl/base64).', true);
     }
     console.log(`[yt-large] sumber: ${String(source.fileName || '')} (${fmtSize(fileSize)}, ${String(source.mimeType || '')})`);
 
@@ -598,17 +620,17 @@ async function main() {
       console.log(`[yt-large] ${contentId}: ukuran ${fmtSize(fileSize)} <= 100 MB — tetap diunggah worker (large_upload eksplisit).`);
     }
 
-    /* 6. Token akses YouTube saat ini dari GAS (tidak pernah refresh via GAS). */
+    /* 6. Token akses YouTube saat ini dari API (refresh di sisi API). */
     let ytToken;
     const fetchYouTubeToken = async () => {
       let data;
       try {
-        data = await gasPost('get_youtube_access_token', { brand_name: job.brand_name, youtube_conn_id: job.youtube_conn_id || '', content_id: contentId });
+        data = await apiPost('get_youtube_access_token', { brand_name: job.brand_name, youtube_conn_id: job.youtube_conn_id || '', content_id: contentId });
       } catch (e) {
         throw new UploadError('token_fetch_failed', truncate(e.message, 300), true);
       }
       if (!data.access_token) {
-        throw new UploadError('token_fetch_failed', 'GAS tidak mengembalikan access token YouTube.', true);
+        throw new UploadError('token_fetch_failed', 'API tidak mengembalikan access token YouTube.', true);
       }
       return String(data.access_token);
     };
@@ -665,24 +687,37 @@ async function main() {
       offset = 0;
       console.log(`[yt-large] sesi resumable baru dibuka untuk ${contentId}`);
     }
-    /* Simpan sesi + offset segera (juga saat resume, supaya GAS tahu
+    /* Simpan sesi + offset segera (juga saat resume, supaya API tahu
      * offset yang dikonfirmasi server). */
     uploadedBytes = offset;
     await markProgress(contentId, sessionUri, uploadedBytes, runId);
 
-    /* 8. Unduh file Drive ke file temp (streaming). */
+    /* 8. Siapkan file temp dari sumber (unduh streaming / decode base64). */
     const tmpDir = process.env.RUNNER_TEMP || os.tmpdir();
     const safeId = contentId.replace(/[^A-Za-z0-9_-]/g, '_');
     tempPath = path.join(tmpDir, `yt-large-${safeId}-${runId}.tmp`);
-    console.log(`[yt-large] mengunduh ke file temp (satu file, maks 5 GB di runner) ...`);
-    let lastDlLog = 0;
-    await downloadDriveFile(source.downloadUrl, source.accessToken, tempPath, fileSize, (written) => {
-      if (written - lastDlLog >= 256 * 1024 * 1024 || written === fileSize) {
-        lastDlLog = written;
-        console.log(`[yt-large] unduh ${fmtSize(written)} / ${fmtSize(fileSize)}`);
+    if (isBase64) {
+      console.log('[yt-large] sumber mode base64 — decode ke file temp ...');
+      const bytes = Buffer.from(source.base64, 'base64');
+      if (bytes.length !== fileSize) {
+        throw new UploadError(
+          'gagal_mengambil_video_dari_drive',
+          `Ukuran base64 ter-decode ${bytes.length} byte tidak sama dengan fileSize ${fileSize} byte.`,
+          true
+        );
       }
-    });
-    console.log(`[yt-large] unduhan selesai, ukuran terverifikasi ${fmtSize(fileSize)}`);
+      await fs.promises.writeFile(tempPath, bytes);
+    } else {
+      console.log(`[yt-large] mengunduh ke file temp (satu file, maks 5 GB di runner) ...`);
+      let lastDlLog = 0;
+      await downloadSourceFile(source.downloadUrl, source.accessToken, tempPath, fileSize, (written) => {
+        if (written - lastDlLog >= 256 * 1024 * 1024 || written === fileSize) {
+          lastDlLog = written;
+          console.log(`[yt-large] unduh ${fmtSize(written)} / ${fmtSize(fileSize)}`);
+        }
+      });
+    }
+    console.log(`[yt-large] sumber siap di file temp, ukuran terverifikasi ${fmtSize(fileSize)}`);
 
     /* 9–11. Upload per chunk dari file temp, dengan budget keseluruhan. */
     if (Date.now() > deadline) {

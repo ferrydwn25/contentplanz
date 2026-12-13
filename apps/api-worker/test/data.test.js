@@ -206,7 +206,7 @@ test("save_feed_order/get_feed_order bentuk respons dan saring id tidak valid", 
   assert.deepEqual(loaded, { success: true, ordered_ids: ["b", "a"] });
 });
 
-test("init_drive_upload/finalize_drive_upload stub jujur gagal", async () => {
+test("init_drive_upload/finalize_drive_upload tanpa jembatan GAS gagal jelas", async () => {
   const { ctx, calls } = ctxWith();
   for (const action of ["init_drive_upload", "finalize_drive_upload"]) {
     const res = await dataActions[action](ctx, {
@@ -215,9 +215,42 @@ test("init_drive_upload/finalize_drive_upload stub jujur gagal", async () => {
       fileSize: 12345,
     });
     assert.equal(res.success, false, action);
-    assert.match(res.error, /tidak diport/);
+    assert.match(res.error, /Jembatan GAS belum aktif/);
   }
   assert.equal(calls.length, 0);
+});
+
+test("autoQueue=true menjadwalkan slot berikutnya, false tidak (keputusan Fase 6: tidak dibalik)", async () => {
+  const slot = {
+    slot_id: "s1", brand_name: "Babol", time_slot: "19:00",
+    mon: true, tue: true, wed: true, thu: true, fri: true,
+    sat: true, sun: true, is_active: true,
+  };
+  const queued = ctxWith({ contents: [], schedule_slots: [slot] });
+  const resQueued = await dataActions.save_composer_post(queued.ctx, {
+    payload: {
+      brand_name: "Babol", platform: "YouTube",
+      content_title: "Antre", content_status: "Ready",
+    },
+    autoQueue: true,
+  });
+  assert.equal(resQueued.success, true);
+  assert.equal(resQueued.autoQueued, true);
+  assert.match(resQueued.scheduled_date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(resQueued.scheduled_time, "19:00");
+
+  const manual = ctxWith({ contents: [], schedule_slots: [slot] });
+  const resManual = await dataActions.save_composer_post(manual.ctx, {
+    payload: {
+      brand_name: "Babol", platform: "YouTube",
+      content_title: "Manual", content_status: "Draft",
+    },
+    autoQueue: false,
+  });
+  assert.equal(resManual.success, true);
+  assert.equal(resManual.autoQueued, false);
+  assert.equal(resManual.scheduled_date, null);
+  assert.equal(resManual.scheduled_time, null);
 });
 
 test("upload_asset tanpa bucket gagal jujur, tidak mencatat baris", async () => {

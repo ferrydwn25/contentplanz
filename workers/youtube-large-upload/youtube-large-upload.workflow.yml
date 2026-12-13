@@ -1,0 +1,41 @@
+# YouTube Large Upload — ContentPlanz (Fase 6)
+#
+# ISI FILE INI = workflow root yang benar. Pemasangan: salin persis
+# ke .github/workflows/youtube-large-upload.yml di repo
+# ferrydwn25/contentplanz (lewat GitHub web UI, atau push dengan
+# token yang punya scope workflow). Selama file ini hanya ada di
+# workers/youtube-large-upload/, workflow TIDAK berjalan.
+#
+# SENGAJA workflow_dispatch saja, TANPA schedule cron: antrean
+# produksi berisi job terjadwal masa depan dan cron worker baru
+# dinyalakan saat cutover Fase 8 atas keputusan Ferry. Antrean API
+# sendiri sudah menghormati jadwal, tapi dispatch manual pun hanya
+# boleh saat memang ada job yang sudah waktunya.
+#
+# Repo secrets yang dibutuhkan: WORKER_API_SECRET (sudah ada).
+# CONTENTPLANZ_API_URL bukan secret, ditulis langsung di bawah.
+name: YouTube Large Upload
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: youtube-large-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Upload one large video to YouTube
+        env:
+          CONTENTPLANZ_API_URL: https://contentplanz.cv/api
+          WORKER_API_SECRET: ${{ secrets.WORKER_API_SECRET }}
+        run: node workers/youtube-large-upload/youtube-large-upload.js

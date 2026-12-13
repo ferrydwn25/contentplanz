@@ -2,8 +2,9 @@
  * AI ContentPlanz — port AiAgent.gs (Planz AI: ai_chat, ai_improve,
  * riwayat percakapan, kuota), generateAIContent v17
  * (generate_ai_content), generateAICaptionDraft (ai_caption),
- * generateBatchFromPillars (generate_batch), learnBrandStyle v17
- * (learn_brand_style, STUB jujur), inboxAiDraft Inbox.gs
+ * generateBatchFromPillars (generate_batch), learn_brand_style
+ * (Fase 6: pola gaya dari caption brand di Supabase; stub v17
+ * diganti implementasi nyata), inboxAiDraft Inbox.gs
  * (inbox_ai_draft) ke Worker + Supabase.
  *
  * Gemini: env GEMINI_API_KEY (wajib; kosong = error jelas, tidak ada
@@ -723,6 +724,190 @@ async function inboxAiDraft(ctx, body) {
   }
 }
 
+
+/* --------------------------- learn_brand_style --------------------------- */
+
+/**
+ * Ringkasan statistik jujur dari caption nyata (tanpa Gemini):
+ * jumlah sampel, panjang caption rata-rata, hashtag teratas, dan
+ * contoh hook pembuka persis dari caption. Tidak ada pola karangan.
+ * rows: [{caption, hashtag}]. Diekspor untuk tes.
+ */
+export function summarizeCaptionStyle(rows) {
+  const captions = (rows || [])
+    .map((r) => String((r && r.caption) || "").trim())
+    .filter(Boolean);
+  const sampleSize = captions.length;
+  const avgChars = sampleSize
+    ? Math.round(captions.reduce((a, c) => a + c.length, 0) / sampleSize)
+    : 0;
+  const avgWords = sampleSize
+    ? Math.round(
+        captions.reduce((a, c) => a + c.split(/\s+/).filter(Boolean).length, 0) /
+          sampleSize
+      )
+    : 0;
+  const tagCounts = new Map();
+  for (const r of rows || []) {
+    const text = `${(r && r.caption) || ""} ${(r && r.hashtag) || ""}`;
+    for (const m of text.matchAll(/#[\p{L}\p{N}_]+/gu)) {
+      const tag = m[0].toLowerCase();
+      tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+    }
+  }
+  const topHashtags = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 10)
+    .map(([tag, count]) => ({ tag, count }));
+  const hookExamples = captions
+    .map((c) => c.split(/\r?\n/)[0].trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 3);
+  const lines = [
+    `Ringkasan statistik gaya caption (${sampleSize} caption terbaru/published):`,
+    `- Panjang caption rata-rata ${avgChars} karakter (~${avgWords} kata).`,
+    topHashtags.length
+      ? `- Hashtag teratas: ${topHashtags.map((t) => `${t.tag} (${t.count}x)`).join(", ")}.`
+      : "- Hashtag: tidak ada hashtag pada sampel caption.",
+    hookExamples.length
+      ? `- Contoh hook pembuka: ${hookExamples.map((h) => `"${h}"`).join(" | ")}`
+      : "- Contoh hook pembuka: tidak ada.",
+  ];
+  return {
+    sampleSize,
+    avgChars,
+    avgWords,
+    topHashtags,
+    hookExamples,
+    summary: lines.join("\n"),
+  };
+}
+
+/**
+ * learn_brand_style (Fase 6): pelajari pola gaya brand dari caption
+ * kontennya sendiri di Supabase (published diutamakan, lalu terbaru,
+ * maks 50). <3 caption = gagal jujur belum cukup data. Cukup data:
+ * ringkas via Gemini bila GEMINI_API_KEY ada (hasil terstruktur
+ * disimpan ke learned_patterns + tone_of_voice/narrative_style/
+ * hook_formulas bila terisi); Gemini tidak tersedia/gagal = simpan
+ * ringkasan statistik sederhana yang jujur. Baris brand_context
+ * dibuat bila belum ada. Sukses hanya bila simpanan berhasil.
+ */
+async function learnBrandStyle(ctx, body) {
+  const brandName = String(
+    pick(body, "brandName", "brand_name", "brand") || ""
+  ).trim();
+  if (!brandName) return fail("brandName wajib diisi.");
+  let rows;
+  try {
+    rows = (await ctx.db.select(
+      "contents",
+      "select=caption,hashtag,content_status,published_date,created_at" +
+        `&brand_name=${eq(brandName)}&caption=not.is.null` +
+        "&order=created_at.desc&limit=50"
+    )) || [];
+  } catch (err) {
+    return fail(`Gagal membaca caption brand: ${err.message || err}`);
+  }
+  const withCaption = rows.filter((r) => String(r.caption || "").trim());
+  // Published dulu, sisanya terbaru (urutan query sudah desc).
+  const samples = [
+    ...withCaption.filter((r) => String(r.content_status) === "Published"),
+    ...withCaption.filter((r) => String(r.content_status) !== "Published"),
+  ].slice(0, 50);
+  if (samples.length < 3) {
+    return fail(
+      `Belum cukup data untuk mempelajari gaya brand "${brandName}": ` +
+        `baru ${samples.length} caption (minimal 3). ` +
+        "Terbitkan/isi caption beberapa konten dulu, lalu coba lagi."
+    );
+  }
+
+  const stats = summarizeCaptionStyle(samples);
+  let source = "statistik";
+  let learnedPatterns = stats.summary;
+  const structured = {};
+  let geminiWarning = null;
+  if (ctx.env && ctx.env.GEMINI_API_KEY) {
+    const examples = samples
+      .slice(0, 20)
+      .map((r, i) => `${i + 1}. ${String(r.caption).trim().slice(0, 500)}`)
+      .join("\n");
+    const prompt =
+      `Analisis pola gaya bahasa caption media sosial brand "${brandName}" ` +
+      `dari ${samples.length} caption nyata berikut. Jangan mengarang fakta ` +
+      "di luar caption. Jawab HANYA satu objek JSON valid dengan kunci: " +
+      '{"learned_patterns": "ringkasan pola gaya (hook, struktur, CTA, ' +
+      'panjang, hashtag) dalam Bahasa Indonesia", "tone_of_voice": "...", ' +
+      '"narrative_style": "...", "hook_formulas": "..."}.\n\nCAPTION:\n' +
+      examples;
+    try {
+      const raw = await callGemini(ctx.env, prompt);
+      const parsed = parseJsonReply(raw);
+      if (parsed && String(parsed.learned_patterns || "").trim()) {
+        learnedPatterns = String(parsed.learned_patterns).trim();
+        for (const key of ["tone_of_voice", "narrative_style", "hook_formulas"]) {
+          const v = String(parsed[key] || "").trim();
+          if (v) structured[key] = v;
+        }
+      } else if (String(raw || "").trim()) {
+        learnedPatterns = String(raw).trim();
+      }
+      source = "gemini";
+    } catch (err) {
+      geminiWarning = `Gemini gagal (${String(err.message || err).slice(0, 200)}); disimpan ringkasan statistik.`;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const patch = {
+    learned_patterns: learnedPatterns,
+    ...structured,
+    updated_at: nowIso,
+  };
+  try {
+    const existing = await ctx.db.selectOne(
+      "brand_context",
+      `brand_name=${eq(brandName)}`
+    );
+    if (existing) {
+      await ctx.db.update(
+        "brand_context",
+        `brand_id=${eq(existing.brand_id)}`,
+        patch,
+        { returning: false }
+      );
+    } else {
+      await ctx.db.insert(
+        "brand_context",
+        [{
+          brand_id: newId(),
+          brand_name: brandName,
+          ...patch,
+          created_at: nowIso,
+        }],
+        { returning: false }
+      );
+    }
+  } catch (err) {
+    return fail(
+      `Pola gaya berhasil diringkas tapi gagal disimpan ke brand_context: ${err.message || err}`
+    );
+  }
+  return {
+    success: true,
+    brand_name: brandName,
+    sample_size: samples.length,
+    source,
+    summary: learnedPatterns,
+    learned_patterns: learnedPatterns,
+    ...(structured.tone_of_voice
+      ? { tone_of_voice: structured.tone_of_voice }
+      : {}),
+    ...(geminiWarning ? { warning: geminiWarning } : {}),
+  };
+}
+
 /* ------------------------------ actions ------------------------------ */
 
 export const actions = {
@@ -835,17 +1020,7 @@ export const actions = {
 
   generate_batch: generateBatch,
 
-  /**
-   * STUB jujur persis learnBrandStyle v17: belum ada implementasi
-   * terverifikasi, jadi gagal jelas — bukan diam-diam tidak
-   * menyimpan apa pun, bukan karangan pola gaya.
-   */
-  async learn_brand_style() {
-    return {
-      success: false,
-      error: "learnBrandStyle belum diimplementasikan di draft ini.",
-    };
-  },
+  learn_brand_style: learnBrandStyle,
 
   inbox_ai_draft: inboxAiDraft,
 };

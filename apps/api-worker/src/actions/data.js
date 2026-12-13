@@ -13,14 +13,26 @@
  *   (oauth_tokens, profiles tulis, activity_log tulis, USERS/SESSIONS)
  *   dan tab tak dikenal ditolak dengan error jelas.
  * - save_composer_post: autoQueue=true berarti "jadwalkan ke slot kosong
- *   berikutnya" (maksud frontend + inventaris migrasi). Router GAS arsip
- *   meneruskan !body.autoQueue yang membalik maksud itu; di sini tidak
- *   dibalik. scheduled_time selalu dinormalisasi 'HH:MM' dua digit.
+ *   berikutnya" (maksud frontend: tombol btn-save-queue mengirim true,
+ *   btn-save-manual mengirim false). KEPUTUSAN Fase 6 (13 Des 2026):
+ *   TIDAK dibalik seperti router GAS arsip yang meneruskan
+ *   !body.autoQueue. Membalik membuat tombol berlabel antre malah
+ *   menyimpan manual dan sebaliknya — itu bug GAS, bukan perilaku yang
+ *   dipertahankan. Dibuktikan tes unit: true menjadwalkan slot,
+ *   false tidak. scheduled_time selalu dinormalisasi 'HH:MM' dua digit.
  * - upload_asset: jalur Drive lama tidak diport (Worker tidak punya
  *   kredensial Drive Ferry). Base64 kecil disimpan ke Supabase Storage
  *   HANYA bila env SUPABASE_STORAGE_BUCKET terisi; selain itu gagal jujur.
- * - init_drive_upload/finalize_drive_upload: stub jujur gagal, upload
- *   resumable Drive tidak diport ke Worker.
+ * - init_drive_upload/finalize_drive_upload (Fase 6): proxy jembatan
+ *   GAS (lib/gas-bridge.js) ke initDriveUpload/finalizeDriveUpload
+ *   GAS lama, kontrak frontend sama persis (init {fileName,mimeType,
+ *   fileSize} -> {uploadUrl,fileId}; browser PUT chunk 8 MB langsung
+ *   ke Drive; finalize {fileId,fileName,mimeType,brandName}).
+ *   Cap GAS MAX_MEDIA_BYTES = 5 GB. Finalize yang sukses di GAS juga
+ *   di-upsert ke media_library Supabase supaya aset tampil di
+ *   dashboard baru; kegagalan catat Supabase dilaporkan sebagai
+ *   warning, tidak menyembunyikan sukses Drive. Jembatan tidak
+ *   tersedia = gagal jelas.
  */
 import {
   fail,
@@ -31,6 +43,7 @@ import {
   pick,
 } from "../lib/util.js";
 import { eq } from "../lib/supabase.js";
+import { postGasAction } from "../lib/gas-bridge.js";
 
 /* ------------------------------------------------------------------ */
 /* Skema kolom per tabel (allowlist sanitasi; sumber: 0001 + 0002).    */
@@ -1025,7 +1038,7 @@ async function getFeedOrder(ctx, body) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Aset: upload_asset (Storage), stub Drive, delete_asset              */
+/* Aset: upload_asset (Storage), Drive via jembatan GAS, delete_asset              */
 /* ------------------------------------------------------------------ */
 
 const ALLOWED_MEDIA_MIME_TYPES = [
@@ -1158,9 +1171,75 @@ async function uploadAsset(ctx, body) {
   };
 }
 
-const DRIVE_STUB_ERROR =
-  "Upload resumable Google Drive tidak diport ke Worker (tidak ada kredensial Drive Ferry di sini). " +
-  "File kecil: pakai upload_asset (Supabase Storage). Video besar YouTube: pakai jalur upload langsung/worker antrean.";
+/* init/finalize upload resumable Drive: proxy jembatan GAS.
+ * Validasi MIME/ukuran sengaja dilakukan GAS (pemilik folder Drive +
+ * cap 5 GB), bukan diduplikasi di sini, supaya satu sumber kebenaran.
+ * Field yang diteruskan di-whitelist; secret/action dari body
+ * pengguna tidak pernah diteruskan. */
+function driveUploadPayload(body, fields) {
+  const p = (body && (body.payload || body)) || {};
+  const out = {};
+  for (const field of fields) {
+    const v = pick(p, field, field.replace(/([A-Z])/g, "_$1").toLowerCase());
+    if (v !== undefined) out[field] = v;
+  }
+  return out;
+}
+
+async function initDriveUpload(ctx, body) {
+  const payload = driveUploadPayload(body, [
+    "fileName", "mimeType", "fileSize", "brandName",
+  ]);
+  try {
+    return await postGasAction(ctx.env, "init_drive_upload", payload, {
+      fetchImpl: ctx.fetchImpl,
+    });
+  } catch (err) {
+    return fail(err.message || String(err));
+  }
+}
+
+async function finalizeDriveUpload(ctx, body) {
+  const payload = driveUploadPayload(body, [
+    "fileId", "fileName", "mimeType", "fileSize", "brandName",
+  ]);
+  let gas;
+  try {
+    gas = await postGasAction(ctx.env, "finalize_drive_upload", payload, {
+      fetchImpl: ctx.fetchImpl,
+    });
+  } catch (err) {
+    return fail(err.message || String(err));
+  }
+  /* GAS sudah menulis MEDIA_LIBRARY Sheets; dashboard baru membaca
+   * media_library Supabase, jadi catat baris yang sama di sini. */
+  const fileId = String(gas.file_id || payload.fileId || "");
+  const record = {
+    media_id: fileId,
+    brand_name: String(payload.brandName || gas.brand_name || "General"),
+    file_name: String(gas.file_name || payload.fileName || ""),
+    file_url: String(
+      gas.file_url || `https://drive.google.com/file/d/${fileId}/view`
+    ),
+    type: String(gas.mime_type || payload.mimeType || "video/mp4"),
+    uploaded_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  try {
+    await ctx.db.upsert("media_library", [record], "media_id", {
+      returning: false,
+    });
+    return { ...gas, media_library_recorded: true, media: record };
+  } catch (err) {
+    return {
+      ...gas,
+      media_library_recorded: false,
+      warning:
+        "File tersimpan di Drive dan tercatat di GAS, tapi baris " +
+        `media_library Supabase gagal dicatat: ${err.message || err}`,
+    };
+  }
+}
 
 async function deleteAsset(ctx, body) {
   const mediaId = pick(body, "mediaId", "media_id", "id");
@@ -1222,8 +1301,8 @@ export const actions = {
   toggle_slot: toggleSlot,
   delete_slot: deleteSlot,
   upload_asset: uploadAsset,
-  init_drive_upload: async () => fail(DRIVE_STUB_ERROR),
-  finalize_drive_upload: async () => fail(DRIVE_STUB_ERROR),
+  init_drive_upload: initDriveUpload,
+  finalize_drive_upload: finalizeDriveUpload,
   delete_asset: deleteAsset,
   create: createData,
   update: updateData,

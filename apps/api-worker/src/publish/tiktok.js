@@ -6,10 +6,13 @@
  *
  * Keputusan Ferry 12 Des 2026: HANYA push_by_file (FILE_UPLOAD)
  * sebagai jalur utama karena domain belum terverifikasi di portal
- * TikTok developer. PULL_FROM_URL hanya bila tidak ada sumber byte
- * sama sekali. Byte diambil dari URL publik video_url (streaming
- * Range per chunk); video Drive privat tidak bisa dibaca Worker
- * (tanpa kredensial Drive) dan ditolak jelas di wrapper.
+ * TikTok developer (domain contentplanz.cv terverifikasi 13 Des,
+ * tapi FILE_UPLOAD tetap jalur utama). PULL_FROM_URL hanya bila
+ * tidak ada sumber byte sama sekali. Byte diambil dari URL publik
+ * video_url (streaming Range per chunk); video Drive privat diambil
+ * lewat jembatan GAS (Fase 6, lib/gas-bridge.js) lalu di-stream
+ * dengan header Authorization dari GAS. Jembatan gagal = gagal
+ * jelas retryable, bukan diam-diam PULL_FROM_URL ke Drive.
  *
  * Audit: client belum diaudit dibatasi SELF_ONLY oleh TikTok.
  * Wrapper meminta SELF_ONLY secara eksplisit (env
@@ -17,11 +20,13 @@
  * tidak pernah memaksa publik. Published hanya PUBLISH_COMPLETE.
  */
 import { fetchWithTimeout } from "../lib/util.js";
+import { decodeBase64, fetchDriveSource } from "../lib/gas-bridge.js";
 import {
   bytesSource,
   isDriveUrl,
   isPublicUrl,
   openByteSource,
+  parseDriveFileId,
   truncate,
 } from "./youtube.js";
 
@@ -470,15 +475,40 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
   if (!videoUrl) {
     return { ok: false, reason: "video_kosong", detail: "video_url TikTok kosong.", retryable: false };
   }
-  if (isDriveUrl(videoUrl)) {
-    return {
-      ok: false,
-      reason: "sumber_video_drive_tidak_tersedia",
-      detail: "Video TikTok dari Drive privat tidak bisa dibaca Worker (tanpa kredensial Drive). Pakai URL video publik supaya bisa FILE_UPLOAD.",
-      retryable: false,
-    };
-  }
-  if (!isPublicUrl(videoUrl)) {
+  const resumeMatch = String(post.publish_error || "").match(/tiktok_publish_id=([A-Za-z0-9_.-]+)/);
+  // Sumber byte: URL publik langsung, atau Drive privat lewat
+  // jembatan GAS (kecuali resume: status publish lama cukup dicek).
+  let sourceInput = { sourceUrl: videoUrl };
+  if (!resumeMatch && isDriveUrl(videoUrl)) {
+    const fileId = parseDriveFileId(videoUrl);
+    if (!fileId) {
+      return { ok: false, reason: "video_url_tidak_valid", detail: "video_url TikTok tautan Drive tanpa id file yang bisa dibaca.", retryable: false };
+    }
+    try {
+      const src = await fetchDriveSource(ctx.env, fileId, {
+        fetchImpl: ctx.fetchImpl,
+      });
+      const videoSource = src.downloadUrl
+        ? await openByteSource(src.downloadUrl, {
+            headers: src.accessToken
+              ? { Authorization: `Bearer ${src.accessToken}` }
+              : {},
+          })
+        : bytesSource(decodeBase64(src.base64), src.mimeType);
+      sourceInput = {
+        videoSource,
+        videoSize: src.fileSize || videoSource.size || undefined,
+        videoMimeType: src.mimeType,
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        reason: "gagal_mengambil_video_dari_drive",
+        detail: truncate(e.message, 400),
+        retryable: true,
+      };
+    }
+  } else if (!resumeMatch && !isPublicUrl(videoUrl)) {
     return { ok: false, reason: "video_url_tidak_valid", detail: "video_url TikTok bukan URL publik yang valid.", retryable: false };
   }
   // Judul TikTok = caption (+ hashtag bila belum ada), dipotong ke
@@ -488,7 +518,6 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
   if (hashtag && !title.includes(hashtag)) title = (title ? title + "\n" + hashtag : hashtag);
   title = title.slice(0, MAX_TITLE_LENGTH);
 
-  const resumeMatch = String(post.publish_error || "").match(/tiktok_publish_id=([A-Za-z0-9_.-]+)/);
   try {
     const out = await publishTikTokVideo({
       accessToken,
@@ -496,7 +525,7 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
       title,
       // SELF_ONLY selama audit belum lolos; env mengubahnya nanti.
       privacyLevel: (ctx.env && ctx.env.TIKTOK_PRIVACY_LEVEL) || "SELF_ONLY",
-      sourceUrl: videoUrl,
+      ...sourceInput,
       resumePublishId: resumeMatch ? resumeMatch[1] : undefined,
     });
     if (out.status === "Published") {
