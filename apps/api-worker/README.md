@@ -119,7 +119,7 @@ ada di lama).
 
 Di `wrangler.toml` `[vars]` (non-rahasia, sudah terisi): `SUPABASE_URL`,
 `SUPABASE_PUBLISHABLE_KEY`, `GEMINI_MODEL`, `PUBLIC_BASE_URL`,
-`META_APP_ID`, `GAS_EXEC_URL` (exec GAS v17,
+`META_APP_ID`, `META_IG_CONFIG_ID`, `GAS_EXEC_URL` (exec GAS v17,
 untuk impor token saat cutover).
 
 Secret via `wrangler secret put` (belum ada nilainya di repo):
@@ -131,8 +131,7 @@ Secret via `wrangler secret put` (belum ada nilainya di repo):
 | `WORKER_API_SECRET` | auth server-ke-server (worker video besar, dispatcher manual) |
 | `PUBLIC_BASE_URL` | origin dashboard+API (rencana `https://contentplanz.cv`), redirect OAuth |
 | `GEMINI_API_KEY` | Planz AI |
-| `META_IG_APP_ID`, `META_IG_APP_SECRET` | Instagram Login langsung (OAuth + publish + analitik, tanpa Facebook Page); redirect URI `<PUBLIC_BASE_URL>/api/oauth` |
-| `META_APP_ID`, `META_APP_SECRET` | app induk Meta (fallback Threads) |
+| `META_APP_ID`, `META_APP_SECRET`, `META_IG_CONFIG_ID` | Instagram/Meta OAuth + publish |
 | `THREADS_APP_ID`, `THREADS_APP_SECRET` | Threads OAuth (scope termasuk `threads_manage_insights`) |
 | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | TikTok OAuth + publish push_by_file |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | YouTube OAuth + refresh token (tidak ada di GAS live, harus disiapkan) |

@@ -12,8 +12,7 @@
  * Beda dari versi lama: token dibaca/ditulis lewat lib/tokens.js
  * (oauth_connections + oauth_tokens di Supabase), bukan GAS.
  * Env yang dipakai (nama saja): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
- * TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET. Refresh Instagram
- * memakai access_token long-lived itu sendiri (ig_refresh_token).
+ * TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, META_APP_ID, META_APP_SECRET.
  * Token tidak pernah masuk log/pesan error.
  */
 import { fetchWithTimeout } from "../lib/util.js";
@@ -195,19 +194,19 @@ async function refreshThreads(ctx, conn, token) {
 }
 
 async function refreshInstagram(ctx, conn, token) {
-  if (!token.access_token) return token.access_token;
-  // Instagram Login: long-lived token di-refresh dengan dirinya
-  // sendiri (ig_refresh_token), hanya bila dekat kedaluwarsa —
-  // pola sama seperti Threads. Kegagalan tidak menggagalkan publish.
-  const needsRefresh = isTokenExpiring(token, 7 * 24 * 3600 * 1000);
-  if (!needsRefresh) return token.access_token;
+  const { META_APP_ID, META_APP_SECRET } = ctx.env || {};
+  if (!token.refresh_token || !META_APP_ID || !META_APP_SECRET) {
+    return token.access_token;
+  }
+  // Port setia publish.js lama: refresh_token dipakai sebagai
+  // fb_exchange_token. Kegagalan tidak menggagalkan publish.
   try {
-    const res = await fetchWithTimeout(
-      "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=" +
-        encodeURIComponent(token.access_token),
-      {},
-      15000
-    );
+    const url =
+      "https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token" +
+      `&client_id=${encodeURIComponent(META_APP_ID)}` +
+      `&client_secret=${encodeURIComponent(META_APP_SECRET)}` +
+      `&fb_exchange_token=${encodeURIComponent(token.refresh_token)}`;
+    const res = await fetchWithTimeout(url, {}, 15000);
     const j = await res.json().catch(() => ({}));
     if (!j.access_token) return token.access_token;
     const next = {

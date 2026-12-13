@@ -1,7 +1,7 @@
 /**
  * Publish Instagram untuk Cloudflare Worker (Fase 2 migrasi).
- * Port dari apps/api/lib/instagramPublish.js; host graph.instagram.com
- * v21.0 (Instagram Login, tanpa Facebook Page): container -> polling
+ * Port dari apps/api/lib/instagramPublish.js (graph.facebook.com
+ * v21.0, jalur Facebook Login for Business): container -> polling
  * status_code -> media_publish. IMAGE hanya lewat image_url publik;
  * VIDEO/REELS lewat video_url publik atau resumable upload byte.
  *
@@ -26,7 +26,7 @@ import {
   truncate,
 } from "./youtube.js";
 
-const GRAPH_HOST = "https://graph.instagram.com";
+const GRAPH_HOST = "https://graph.facebook.com";
 const GRAPH_VERSION = "v21.0";
 const POLL_INTERVAL_MS = 5000;
 const POLL_MAX_ATTEMPTS = 36;
