@@ -475,22 +475,42 @@ async function exchangeInstagram(env, code, base) {
     // pages_* membuat dialog hanya menawarkan login Facebook bisnis,
     // jadi konfigurasi tidak memintanya. Akun IG yang dipilih pengguna
     // ada di granular_scopes token (target_ids instagram_basic).
-    const dbgRes = await fetchWithTimeout(
-      "https://graph.facebook.com/v21.0/debug_token" +
-        `?input_token=${encodeURIComponent(tokenData.access_token)}` +
-        `&access_token=${encodeURIComponent(clientId + "|" + clientSecret)}`,
-      {}, 15000);
-    const dbg = await dbgRes.json().catch(() => ({}));
+    const tok = encodeURIComponent(tokenData.access_token);
+    const getJson = async (path) => {
+      const r = await fetchWithTimeout(`https://graph.facebook.com/v21.0/${path}`, {}, 15000);
+      return r.json().catch(() => ({}));
+    };
+    let igId = null;
+    // 1) granular_scopes target_ids
+    const dbg = await getJson(`debug_token?input_token=${tok}&access_token=${encodeURIComponent(clientId + "|" + clientSecret)}`);
     const scopes = (dbg.data && dbg.data.granular_scopes) || [];
-    const igScope = scopes.find((g) => g.scope === "instagram_basic" && (g.target_ids || []).length);
-    const igId = igScope && igScope.target_ids[0];
-    if (!igId) throw new Error("Akun_IG_Business_belum_tertaut_ke_Facebook_Page");
-    const profRes = await fetchWithTimeout(
-      `https://graph.facebook.com/v21.0/${encodeURIComponent(igId)}?fields=username` +
-        `&access_token=${encodeURIComponent(tokenData.access_token)}`,
-      {}, 15000);
-    const prof = await profRes.json().catch(() => ({}));
-    if (!prof.username) throw new Error("Gagal_mengambil_username_Instagram");
+    for (const g of scopes) {
+      if ((g.target_ids || []).length && String(g.scope).startsWith("instagram")) { igId = g.target_ids[0]; break; }
+    }
+    // 2) /me/instagram_accounts
+    if (!igId) {
+      const d = await getJson(`me/instagram_accounts?fields=id,username&access_token=${tok}`);
+      if ((d.data || []).length) igId = d.data[0].id;
+      if (igId && d.data[0].username) return { access_token: tokenData.access_token, refresh_token: null, expires_at: tokenData.expires_in ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString() : new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(), platform_user_id: String(igId), username: d.data[0].username };
+    }
+    // 3) bisnis -> owned/client instagram accounts
+    if (!igId) {
+      const biz = await getJson(`me/businesses?fields=id&access_token=${tok}`);
+      for (const b of biz.data || []) {
+        for (const edge of ["owned_instagram_accounts", "client_instagram_accounts", "instagram_accounts"]) {
+          const d = await getJson(`${b.id}/${edge}?fields=id,username&access_token=${tok}`);
+          if ((d.data || []).length) {
+            const a = d.data.find((x) => x.username) || d.data[0];
+            if (a.username) return { access_token: tokenData.access_token, refresh_token: null, expires_at: tokenData.expires_in ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString() : new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(), platform_user_id: String(a.id), username: a.username };
+            igId = a.id; break;
+          }
+        }
+        if (igId) break;
+      }
+    }
+    if (!igId) throw new Error("IG_tidak_ditemukan_di_token_scopes_" + scopes.map((g) => g.scope + ":" + (g.target_ids || []).length).join(","));
+    const prof = await getJson(`${encodeURIComponent(igId)}?fields=username&access_token=${tok}`);
+    if (!prof.username) throw new Error("Gagal_mengambil_username_Instagram_" + ((prof.error && prof.error.code) || ""));
     return {
       access_token: tokenData.access_token,
       refresh_token: null,
