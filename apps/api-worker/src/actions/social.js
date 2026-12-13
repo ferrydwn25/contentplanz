@@ -27,7 +27,8 @@
  * (aturan Ferry 28 Nov 2026); tidak ada input profil/akun.
  *
  * Secret dari env: GOOGLE_CLIENT_ID/SECRET, TIKTOK_CLIENT_KEY/
- * SECRET, META_APP_ID/SECRET, APIFY_API_TOKEN.
+ * SECRET, APIFY_API_TOKEN. Instagram via graph.instagram.com
+ * (Instagram Login, tanpa Facebook Page).
  */
 import { fail, fetchWithTimeout, jakartaParts, jsonResponse } from "../lib/util.js";
 import { eq } from "../lib/supabase.js";
@@ -208,17 +209,15 @@ async function ensureFreshToken(ctx, conn) {
 
     if (
       conn.platform === "Instagram" &&
-      conn.refresh_token &&
-      env.META_APP_ID &&
-      env.META_APP_SECRET &&
+      conn.access_token &&
       isExpiring(conn, 7 * 24 * 3600 * 1000)
     ) {
+      // Instagram Login: refresh long-lived token dengan dirinya
+      // sendiri (ig_refresh_token), tanpa client secret.
       const r = await fetchWithTimeout(
-        "https://graph.facebook.com/v21.0/oauth/access_token" +
-          "?grant_type=fb_exchange_token" +
-          `&client_id=${encodeURIComponent(env.META_APP_ID)}` +
-          `&client_secret=${encodeURIComponent(env.META_APP_SECRET)}` +
-          `&fb_exchange_token=${encodeURIComponent(conn.access_token)}`,
+        "https://graph.instagram.com/refresh_access_token" +
+          "?grant_type=ig_refresh_token" +
+          `&access_token=${encodeURIComponent(conn.access_token)}`,
         {},
         10000
       );
@@ -414,7 +413,7 @@ async function modeFeeds(ctx, allConns, platform) {
 
       if (conn.platform === "Instagram" && conn.platform_user_id) {
         const igRes = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
             "?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count" +
             `&limit=12&access_token=${encodeURIComponent(token)}`
         );
@@ -685,32 +684,22 @@ async function modeAnalytics(ctx, allConns) {
       }
 
       if (p === "Instagram") {
-        let igUserId = conn.platform_user_id;
-        if (!igUserId) {
-          const pgRes = await fetchWithTimeout(
-            "https://graph.facebook.com/v21.0/me/accounts" +
-              "?fields=instagram_business_account{id,username}" +
-              `&access_token=${encodeURIComponent(token)}`
-          );
-          const pgJson = await pgRes.json().catch(() => ({}));
-          const linked = (pgJson.data || []).find(
-            (pg) => pg.instagram_business_account
-          );
-          if (linked) igUserId = linked.instagram_business_account.id;
-        }
+        // Instagram Login: platform_user_id koneksi adalah user_id IG;
+        // tidak ada lagi pencarian lewat Facebook Page (me/accounts).
+        const igUserId = conn.platform_user_id;
         if (!igUserId) {
           apiWarnings.push(
-            `Instagram (${conn.username}): Akun IG Business belum tertaut ke Facebook Page.`
+            `Instagram (${conn.username}): platform_user_id kosong, hubungkan ulang akun Instagram.`
           );
           return;
         }
         const [profRes, mediaRes] = await Promise.all([
           fetchWithTimeout(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}` +
+            `https://graph.instagram.com/v21.0/${encodeURIComponent(igUserId)}` +
               `?fields=followers_count,media_count&access_token=${encodeURIComponent(token)}`
           ),
           fetchWithTimeout(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media` +
+            `https://graph.instagram.com/v21.0/${encodeURIComponent(igUserId)}/media` +
               "?fields=id,caption,like_count,comments_count,media_type,timestamp&limit=10" +
               `&access_token=${encodeURIComponent(token)}`
           ),
@@ -732,7 +721,7 @@ async function modeAnalytics(ctx, allConns) {
           mediaItems.map(async (m) => {
             try {
               const insRes = await fetchWithTimeout(
-                `https://graph.facebook.com/v21.0/${encodeURIComponent(m.id)}/insights` +
+                `https://graph.instagram.com/v21.0/${encodeURIComponent(m.id)}/insights` +
                   `?metric=reach&access_token=${encodeURIComponent(token)}`,
                 {},
                 8000
@@ -1013,7 +1002,7 @@ async function modeSyncInbox(ctx, allConns) {
 
       if (conn.platform === "Instagram" && conn.platform_user_id) {
         const mRes = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
             "?fields=id,caption,comments{id,text,username,timestamp,like_count,replies{id,text,username,timestamp,like_count}}" +
             `&limit=5&access_token=${encodeURIComponent(token)}`
         );
@@ -1155,7 +1144,7 @@ async function modeSyncMetrics(ctx, allConns) {
     try {
       const token = await ensureFreshToken(ctx, conn);
       const mRes = await fetchWithTimeout(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
+        `https://graph.instagram.com/v21.0/${encodeURIComponent(conn.platform_user_id)}/media` +
           "?fields=id,like_count,comments_count,timestamp&limit=25" +
           `&access_token=${encodeURIComponent(token)}`
       );
@@ -1232,7 +1221,7 @@ async function modeFetchThread(ctx, allConns, params) {
       }
     } else if (platform === "Instagram") {
       const r = await fetchWithTimeout(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(threadRootId)}/replies` +
+        `https://graph.instagram.com/v21.0/${encodeURIComponent(threadRootId)}/replies` +
           `?fields=id,text,username,timestamp,like_count&access_token=${encodeURIComponent(token)}`
       );
       const j = await r.json().catch(() => ({}));
@@ -1328,7 +1317,7 @@ async function modeSendReply(ctx, allConns, params) {
         }
       } else if (platform === "Instagram") {
         const r = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(replyTargetId)}/replies`,
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(replyTargetId)}/replies`,
           {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -1472,7 +1461,7 @@ async function modeInboxAction(ctx, allConns, params) {
         unsupported = "Instagram Graph API tidak menyediakan endpoint menyukai komentar.";
       } else if (action === "hide" || action === "unhide") {
         const r = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(msgId)}` +
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(msgId)}` +
             `?hide=${action === "hide" ? "true" : "false"}` +
             `&access_token=${encodeURIComponent(token)}`,
           { method: "POST" }
@@ -1485,7 +1474,7 @@ async function modeInboxAction(ctx, allConns, params) {
         if (apiApplied) sheetFlags.is_hidden = action === "hide";
       } else if (action === "delete") {
         const r = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(msgId)}` +
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(msgId)}` +
             `?access_token=${encodeURIComponent(token)}`,
           { method: "DELETE" }
         );
@@ -1494,7 +1483,7 @@ async function modeInboxAction(ctx, allConns, params) {
         if (apiApplied) sheetFlags.is_deleted = true;
       } else if (action === "report") {
         const r = await fetchWithTimeout(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(msgId)}` +
+          `https://graph.instagram.com/v21.0/${encodeURIComponent(msgId)}` +
             `?hide=true&access_token=${encodeURIComponent(token)}`,
           { method: "POST" }
         );

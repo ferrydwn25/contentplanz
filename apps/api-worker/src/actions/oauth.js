@@ -17,10 +17,11 @@
  *
  * REDIRECT URI (WAJIB didaftarkan ulang di portal tiap platform saat
  * cutover, karena origin berubah dari contentplanz.vercel.app):
- *   - Threads / TikTok / YouTube: <PUBLIC_BASE_URL>/api/oauth
- *   - Instagram (Meta Unified Login): <PUBLIC_BASE_URL>/  (root, sesuai
- *     konfigurasi Meta lama; frontend meneruskan ?code&state ke
- *     /api/oauth — lihat apps/web/js/core.js).
+ *   - Semua platform (Instagram, Threads, TikTok, YouTube):
+ *     <PUBLIC_BASE_URL>/api/oauth. Instagram memakai Instagram Login
+ *     langsung (tanpa Facebook Page) sejak 13 Des 2026; callback root
+ *     lama hanya fallback frontend (apps/web/js/core.js meneruskan
+ *     ?code&state ke /api/oauth) dan tidak lagi dipakai authorize.
  * PUBLIC_BASE_URL harus origin yang melayani dashboard DAN /api
  * (rencana: https://contentplanz.cv). Bila env kosong, origin request
  * dipakai (dev workers.dev).
@@ -28,8 +29,9 @@
  * Aturan warisan yang dipertahankan:
  * - Threads scope WAJIB termasuk threads_manage_insights (perbaikan
  *   8 Des 2026; tanpa itu /me/threads_insights ditolak API).
- * - Instagram pasangan META_APP_ID + META_IG_CONFIG_ID (config_id
- *   Unified Login), bukan app ID Threads.
+ * - Instagram pasangan META_IG_APP_ID + META_IG_APP_SECRET (app ID
+ *   Instagram dari pengaturan Instagram Login), bukan META_APP_ID
+ *   app induk dan bukan app ID Threads.
  * - YouTube per channel: platform_user_id = channel ID, satu conn_id
  *   per channel (multi-channel Babol Global + Indo dalam satu brand).
  * - Username SELALU dari API platform, tidak pernah karangan dari
@@ -40,7 +42,7 @@
  * - Token tidak pernah dikembalikan ke browser / action pengguna.
  *
  * Secret hanya dari env: META_APP_ID, META_APP_SECRET,
- * META_IG_CONFIG_ID, THREADS_APP_ID, THREADS_APP_SECRET,
+ * META_IG_APP_ID, META_IG_APP_SECRET, THREADS_APP_ID, THREADS_APP_SECRET,
  * TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, GOOGLE_CLIENT_ID,
  * GOOGLE_CLIENT_SECRET, PUBLIC_BASE_URL.
  */
@@ -58,6 +60,8 @@ export const ALLOWED_PLATFORMS = ["Instagram", "Threads", "TikTok", "YouTube"];
 const STATE_TTL_MS = 15 * 60 * 1000;
 const THREADS_SCOPE =
   "threads_basic,threads_content_publish,threads_manage_replies,threads_manage_insights";
+const INSTAGRAM_SCOPE =
+  "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights";
 const TIKTOK_SCOPE =
   "user.info.basic,user.info.stats,video.list,video.publish,video.upload";
 const YOUTUBE_SCOPE =
@@ -147,19 +151,18 @@ export function buildConnectUrl(env, platform, brand, base) {
   const redirectUri = `${base}/api/oauth`;
 
   if (platform === "Instagram") {
-    const clientId = env.META_APP_ID;
-    const configId = env.META_IG_CONFIG_ID;
-    if (!clientId || !configId) {
-      throw new Error("META_APP_ID_atau_META_IG_CONFIG_ID_belum_diset");
+    // Instagram Login langsung: authorize di instagram.com dengan
+    // app ID Instagram (META_IG_APP_ID), callback /api/oauth seperti
+    // platform lain — tanpa Facebook Page / Unified Login.
+    const clientId = env.META_IG_APP_ID;
+    if (!clientId) {
+      throw new Error("META_IG_APP_ID_belum_diset");
     }
-    const igRedirectUri = `${base}/`;
     return (
-      "https://www.facebook.com/dialog/oauth" +
+      "https://www.instagram.com/oauth/authorize" +
       `?client_id=${encodeURIComponent(clientId)}` +
-      `&config_id=${encodeURIComponent(configId)}` +
-      "&display=popup&override_default_response_type=true" +
-      `&redirect_uri=${encodeURIComponent(igRedirectUri)}` +
-      `&response_type=code&state=${state}&prompt=login`
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&response_type=code&scope=${INSTAGRAM_SCOPE}&state=${state}`
     );
   }
   if (platform === "Threads") {
@@ -435,52 +438,77 @@ async function exchangeYouTube(env, code, redirectUri) {
   };
 }
 
-async function exchangeInstagram(env, code, base) {
-  const clientId = env.META_APP_ID;
-  const clientSecret = env.META_APP_SECRET;
+async function exchangeInstagram(env, code, redirectUri) {
+  const clientId = env.META_IG_APP_ID;
+  const clientSecret = env.META_IG_APP_SECRET;
   if (!clientId || !clientSecret) {
-    throw new Error("META_APP_ID_atau_META_APP_SECRET_belum_diset");
+    throw new Error("META_IG_APP_ID_atau_META_IG_APP_SECRET_belum_diset");
   }
-  const igRedirectUri = `${base}/`;
-  const tokenUrl =
-    "https://graph.facebook.com/v21.0/oauth/access_token" +
-    `?client_id=${encodeURIComponent(clientId)}` +
-    `&redirect_uri=${encodeURIComponent(igRedirectUri)}` +
-    `&client_secret=${encodeURIComponent(clientSecret)}` +
-    `&code=${encodeURIComponent(code)}`;
-  const tokenRes = await fetchWithTimeout(tokenUrl, {}, 15000);
+  // Instagram Login: code -> short-lived token (api.instagram.com).
+  const tokenRes = await fetchWithTimeout(
+    "https://api.instagram.com/oauth/access_token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: "authorization_code",
+        redirect_uri: redirectUri,
+        code,
+      }),
+    },
+    15000
+  );
   const tokenData = await tokenRes.json().catch(() => ({}));
-  if (tokenData.error || !tokenData.access_token) {
-    throw new Error(
-      (tokenData.error && tokenData.error.message) ||
-        "Gagal tukar token Instagram Unified Login"
-    );
+  if (tokenData.error_message || tokenData.error || !tokenData.access_token) {
+    const msg = String(
+      tokenData.error_message ||
+        (tokenData.error && tokenData.error.message) ||
+        "Gagal tukar token Instagram"
+    ).slice(0, 160);
+    throw new Error(`Gagal_tukar_token_Instagram_HTTP${tokenRes.status}_${msg}`);
   }
-  const igRes = await fetchWithTimeout(
-    "https://graph.facebook.com/v21.0/me/accounts" +
-      "?fields=instagram_business_account{id,username}" +
+
+  // Short-lived (1 jam) WAJIB ditukar long-lived (60 hari).
+  const llRes = await fetchWithTimeout(
+    "https://graph.instagram.com/access_token?grant_type=ig_exchange_token" +
+      `&client_secret=${encodeURIComponent(clientSecret)}` +
       `&access_token=${encodeURIComponent(tokenData.access_token)}`,
     {},
     15000
   );
-  const igData = await igRes.json().catch(() => ({}));
-  if (igData.error) {
-    throw new Error(igData.error.message || "Gagal_mengambil_akun_Instagram_dari_API");
+  const llData = await llRes.json().catch(() => ({}));
+  if (!llRes.ok || llData.error || !llData.access_token) {
+    const llMsg = String(
+      (llData.error && llData.error.message) || llData.error_message || ""
+    ).slice(0, 120);
+    throw new Error(
+      `Gagal_menukar_token_Instagram_jangka_panjang_HTTP${llRes.status}${llMsg ? "_" + llMsg : ""}`
+    );
   }
-  const linkedPage = (igData.data || []).find(
-    (page) => page.instagram_business_account
+
+  const meRes = await fetchWithTimeout(
+    "https://graph.instagram.com/me?fields=user_id,username" +
+      `&access_token=${encodeURIComponent(llData.access_token)}`,
+    {},
+    15000
   );
-  if (!linkedPage) throw new Error("Akun_IG_Business_belum_tertaut_ke_Facebook_Page");
+  const meData = await meRes.json().catch(() => ({}));
+  if (!meRes.ok || !meData.username) {
+    const meMsg = String((meData.error && meData.error.message) || "").slice(0, 120);
+    throw new Error(
+      `Gagal_mengambil_username_Instagram_dari_API_HTTP${meRes.status}${meMsg ? "_" + meMsg : ""}`
+    );
+  }
   return {
-    access_token: tokenData.access_token,
+    access_token: llData.access_token,
     refresh_token: "",
-    // Meta Unified Login tidak mengembalikan expires_in di jalur lama;
-    // default 60 hari dipertahankan persis oauth.js lama.
-    expires_at: tokenData.expires_in
-      ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString()
+    expires_at: llData.expires_in
+      ? new Date(Date.now() + Number(llData.expires_in) * 1000).toISOString()
       : new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
-    platform_user_id: linkedPage.instagram_business_account.id,
-    username: linkedPage.instagram_business_account.username,
+    platform_user_id: String(meData.user_id || tokenData.user_id || ""),
+    username: meData.username,
   };
 }
 
@@ -673,7 +701,7 @@ export async function oauthHttp(ctx, request) {
       const redirectUri = `${base}/api/oauth`;
       let exchanged;
       if (p === "YouTube") exchanged = await exchangeYouTube(env, code, redirectUri);
-      else if (p === "Instagram") exchanged = await exchangeInstagram(env, code, base);
+      else if (p === "Instagram") exchanged = await exchangeInstagram(env, code, redirectUri);
       else if (p === "Threads") exchanged = await exchangeThreads(env, code, redirectUri);
       else exchanged = await exchangeTikTok(env, code, redirectUri);
 
