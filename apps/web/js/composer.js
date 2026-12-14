@@ -1089,3 +1089,22 @@
             }
         }
 
+
+        /* Ingest link media (adopsi NeuraGrowth/Repliz, 14 Des 2026):
+         * tempel URL publik, video masuk pemilih video, gambar masuk
+         * thumbnail. URL harus https dan tetap bisa diunduh platform
+         * saat jadwal tayang. */
+        function applyComposerMediaUrl() {
+            const input = document.getElementById('comp-media-url');
+            const url = (input ? input.value : '').trim();
+            if (!/^https:\/\//i.test(url)) return showToast('Link media harus https publik.', true);
+            if (/\.(mp4|mov|webm|mkv|m4v)(\?|#|$)/i.test(url)) {
+                setComposerVideo(url);
+                showToast('Link video dipakai untuk post ini.');
+            } else {
+                const thumb = document.getElementById('comp-thumb-url');
+                if (thumb) thumb.value = url;
+                if (typeof updateLivePreview === 'function') updateLivePreview();
+                showToast('Link gambar dipakai sebagai media/thumbnail.');
+            }
+        }

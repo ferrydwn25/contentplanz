@@ -58,8 +58,8 @@ test("handler yang throw jadi {success:false,error} 500", async () => {
   assert.deepEqual(r.body, { success: false, error: "boom" });
 });
 
-test("cakupan: 80 action terdaftar (67 POST + 14 GET - 3 auth lama + get_profile + import_oauth_tokens_from_gas)", () => {
-  assert.equal(Object.keys(ACTIONS).length, 80);
+test("cakupan: 81 action terdaftar (67 POST + 14 GET - 3 auth lama + get_profile + import_oauth_tokens_from_gas + get_activity_log)", () => {
+  assert.equal(Object.keys(ACTIONS).length, 81);
   for (const name of [
     "bootstrap",
     "due_posts",

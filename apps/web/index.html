@@ -439,6 +439,10 @@
                                 <span class="text-[10px] font-bold text-red-600">Untuk auto-publish YouTube</span>
                             </div>
                             <select id="comp-video-select" onchange="selectVideoForComposer()" class="apple-input text-xs mb-2"><option value="">-- Tanpa video --</option><option value="__upload__">+ Unggah video baru...</option></select>
+                            <div class="flex gap-2 mb-2">
+                                <input type="url" id="comp-media-url" class="apple-input text-xs flex-1" placeholder="Atau tempel link media publik (https://...mp4 / gambar)">
+                                <button type="button" onclick="applyComposerMediaUrl()" class="apple-btn px-3 py-2 text-xs whitespace-nowrap">Pakai link</button>
+                            </div>
                             <!-- Pemilih file video composer (9 Des 2026, upload langsung
                                  YouTube): file video lokal >100MB + platform YouTube ->
                                  direct-path tanpa upload Drive; selain itu jalur Drive
@@ -1032,6 +1036,17 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="settings-oauth-cards"></div>
+
+                <div class="apple-card p-6 space-y-4">
+                    <div class="flex justify-between items-center border-b border-gray-100 pb-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-900">Riwayat aktivitas</h3>
+                            <p class="text-xs text-gray-500">Aksi API &amp; publish terakhir, termasuk yang gagal.</p>
+                        </div>
+                        <button type="button" onclick="renderActivityLog()" class="apple-btn px-4 py-2 text-xs whitespace-nowrap">Segarkan</button>
+                    </div>
+                    <div id="activity-log-list" class="space-y-2 text-xs text-gray-500">Memuat...</div>
+                </div>
             </div>
 
         </div>

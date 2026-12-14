@@ -58,3 +58,28 @@
             bootstrapApp();
         }
 
+
+        /* Activity log transparan (adopsi NeuraGrowth, 14 Des 2026). */
+        async function renderActivityLog() {
+            const el = document.getElementById('activity-log-list');
+            if (!el) return;
+            el.innerHTML = 'Memuat...';
+            const res = await apiPost('get_activity_log', { limit: 30 });
+            if (!res || !res.success) {
+                el.innerHTML = 'Gagal memuat riwayat: ' + esc((res && res.error) || 'tidak diketahui');
+                return;
+            }
+            if (!res.activity || !res.activity.length) {
+                el.innerHTML = 'Belum ada aktivitas tercatat.';
+                return;
+            }
+            el.innerHTML = res.activity.map(a => {
+                const ok = String(a.details || '') === 'ok';
+                const when = a.timestamp ? new Date(a.timestamp).toLocaleString('id-ID') : '';
+                return `<div class="flex items-start gap-2 border-b border-gray-50 pb-2">
+                    <span class="font-bold ${ok ? 'text-emerald-600' : 'text-red-600'}">${ok ? 'OK' : 'GAGAL'}</span>
+                    <span class="flex-1"><b class="text-gray-800">${esc(a.action || '')}</b> <span class="text-gray-400">${esc(a.module || '')}</span><br>${esc(a.details || '')}</span>
+                    <span class="text-gray-400 whitespace-nowrap">${esc(when)}</span>
+                </div>`;
+            }).join('');
+        }

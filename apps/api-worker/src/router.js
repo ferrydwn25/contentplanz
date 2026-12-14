@@ -21,6 +21,7 @@ import { actions as oauthActions } from "./actions/oauth.js";
 import { actions as aiActions } from "./actions/ai.js";
 import { actions as bestTimeActions } from "./actions/besttime.js";
 import { actions as tokenImportActions } from "./actions/token-import.js";
+import { actions as mcpActions } from "./actions/mcp.js";
 
 export const ACTIONS = {
   ...dataActions,
@@ -31,6 +32,7 @@ export const ACTIONS = {
   ...aiActions,
   ...bestTimeActions,
   ...tokenImportActions,
+  ...mcpActions,
 };
 
 /** Hanya server-ke-server (worker video besar, dispatcher, internal). */

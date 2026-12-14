@@ -24,6 +24,7 @@ import {
 import { oauthHttp } from "./actions/oauth.js";
 import { apifyHttp, socialSyncHttp } from "./actions/social.js";
 import { runDispatcher } from "./publish/dispatcher.js";
+import { mcpHttp } from "./actions/mcp.js";
 
 async function readJson(request) {
   try {
@@ -111,6 +112,19 @@ export default {
     }
     if (path === "/api/apify") {
       return handleUserEndpoint(env, request, executionCtx, apifyHttp);
+    }
+    if (path === "/mcp") {
+      // MCP server (chat-to-schedule): hanya Bearer WORKER_API_SECRET.
+      const ctx = await buildContext(env, request, {});
+      ctx.executionCtx = executionCtx;
+      if (ctx.authType !== "server") {
+        return jsonResponse(fail("Unauthorized: MCP butuh Bearer secret."), 401);
+      }
+      try {
+        return await mcpHttp(ctx, request);
+      } catch (err) {
+        return jsonResponse(fail(err && err.message ? err.message : err), 500);
+      }
     }
     if (path === "/api/cron-publish") {
       const body = await readJson(request.clone());

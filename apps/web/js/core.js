@@ -439,7 +439,7 @@
             ideas: () => renderIdeasDashboard(),
             assets: () => renderAssetsGallery(),
             brandcontext: () => renderBrandContextCards(),
-            settings: () => { renderSlotMatrix(); renderSettingsOAuthCards(); }
+            settings: () => { renderSlotMatrix(); renderSettingsOAuthCards(); renderActivityLog(); }
         };
 
         function getActiveView() {
