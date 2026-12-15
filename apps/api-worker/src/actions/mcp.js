@@ -51,6 +51,12 @@ export const MCP_TOOLS = [
           type: "string",
           description: "URL publik https video/gambar; harus bisa diunduh platform saat tayang",
         },
+        media_type: {
+          type: "string",
+          enum: ["video", "image"],
+          description:
+            "Opsional. YouTube/TikTok selalu video; platform lain: video -> video_url, image -> thumbnail_url. Tanpa ini ditebak dari ekstensi URL.",
+        },
         scheduled_date: { type: "string", description: "YYYY-MM-DD (WIB)" },
         scheduled_time: { type: "string", description: "HH:MM (WIB)" },
         youtube_privacy: { type: "string", enum: ["public", "private", "unlisted"] },
@@ -130,7 +136,17 @@ export async function callMcpTool(ctx, name, args = {}) {
         return fail("media_url harus URL publik https.");
       if ((platform === "YouTube" || platform === "TikTok") && !mediaUrl)
         return fail(`media_url wajib untuk ${platform}.`);
-      const isVideo = mediaUrl && VIDEO_EXT.test(mediaUrl);
+      // YouTube/TikTok selalu video (link query tanpa ekstensi tetap video_url,
+      // bukan thumbnail_url yang bikin row gagal video_kosong). Platform lain:
+      // media_type eksplisit menang, sisanya tebak ekstensi.
+      const mediaType = String(args.media_type || "").trim().toLowerCase();
+      if (mediaType && mediaType !== "video" && mediaType !== "image")
+        return fail("media_type harus video atau image.");
+      const isVideo =
+        platform === "YouTube" ||
+        platform === "TikTok" ||
+        mediaType === "video" ||
+        (!mediaType && mediaUrl && VIDEO_EXT.test(mediaUrl));
       const row = {
         content_id: newId(),
         brand_name: brand,
