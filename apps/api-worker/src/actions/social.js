@@ -386,7 +386,9 @@ async function modeFeeds(ctx, allConns, platform) {
             `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${videoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
-          const vJson = await vRes.json().catch(() => ({}));
+          const vJson = vRes
+          ? await vRes.json().catch(() => ({}))
+          : { error: { code: "scope_not_approved", message: "video.list scope belum disetujui" } };
           for (const v of vJson.items || []) {
             posts.push({
               id: v.id,
@@ -520,63 +522,67 @@ async function modeFeeds(ctx, allConns, platform) {
  * per conn_id) supaya snapshot tidak lagi dilewati diam-diam.
  * Baris accounts lama tidak diubah.
  */
-async function persistAnalytics(ctx, conn, { followers, totalViews, metricRows }) {
+async function persistAnalyticsBatch(ctx, jobs) {
   const out = { contentMetrics: 0, accountMetrics: 0, skippedAccountMetrics: 0 };
-  if (metricRows && metricRows.length) {
-    const res = await saveContentMetrics(ctx.db, metricRows, conn.brand_name);
+  if (!jobs.length) return out;
+  const allRows = jobs.flatMap((j) => j.metricRows || []);
+  if (allRows.length) {
+    const res = await saveContentMetrics(ctx.db, allRows, null);
     out.contentMetrics = (res.added || 0) + (res.updated || 0);
   }
   const accounts =
     (await ctx.db.select(
       "accounts",
-      `select=account_id,username&brand_name=${eq(conn.brand_name)}&platform=${eq(conn.platform)}`
+      "select=account_id,username,brand_name,platform"
     )) || [];
-  const strip = (s) => String(s || "").replace(/^@/, "").toLowerCase();
-  let account =
-    accounts.find((a) => strip(a.username) === strip(conn.username)) ||
-    (accounts.length === 1 ? accounts[0] : null);
-  if (!account) {
-    const accountId = conn.conn_id
-      ? `oauth_${conn.conn_id}`
-      : `oauth_${conn.brand_name}_${conn.platform}_${strip(conn.username)}`
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "_");
-    await ctx.db.upsert(
-      "accounts",
-      [
-        {
-          account_id: accountId,
-          brand_name: conn.brand_name,
-          platform: conn.platform,
-          account_name: conn.username || null,
-          username: conn.username || null,
-          current_followers: followers ?? null,
-          account_status: "Connected",
-          updated_at: new Date().toISOString(),
-        },
-      ],
-      "account_id",
-      { returning: false }
-    );
-    account = { account_id: accountId, username: conn.username };
-  }
+  const strip = (x) => String(x || "").replace(/^@/, "").toLowerCase();
   const date = jakartaParts().date;
-  await ctx.db.upsert(
-    "account_metrics",
-    [
-      {
-        metric_id: `acct_${account.account_id}_${date}`,
-        account_id: account.account_id,
-        date,
-        followers: followers ?? null,
-        total_views: totalViews ?? null,
+  const newAccounts = [];
+  const metricUpserts = [];
+  for (const job of jobs) {
+    const { conn, followers, totalViews } = job;
+    const scoped = accounts.filter(
+      (a) => a.brand_name === conn.brand_name && a.platform === conn.platform
+    );
+    let account =
+      scoped.find((a) => strip(a.username) === strip(conn.username)) ||
+      (scoped.length === 1 ? scoped[0] : null);
+    if (!account) {
+      const accountId = conn.conn_id
+        ? `oauth_${conn.conn_id}`
+        : `oauth_${conn.brand_name}_${conn.platform}_${strip(conn.username)}`
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_");
+      account = { account_id: accountId, username: conn.username };
+      newAccounts.push({
+        account_id: accountId,
+        brand_name: conn.brand_name,
+        platform: conn.platform,
+        account_name: conn.username || null,
+        username: conn.username || null,
+        current_followers: followers ?? null,
+        account_status: "Connected",
         updated_at: new Date().toISOString(),
-      },
-    ],
-    "metric_id",
-    { returning: false }
-  );
-  out.accountMetrics = 1;
+      });
+      accounts.push({ ...account, brand_name: conn.brand_name, platform: conn.platform });
+    }
+    metricUpserts.push({
+      metric_id: `acct_${account.account_id}_${date}`,
+      account_id: account.account_id,
+      date,
+      followers: followers ?? null,
+      total_views: totalViews ?? null,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  if (newAccounts.length)
+    await ctx.db.upsert("accounts", newAccounts, "account_id", { returning: false });
+  if (metricUpserts.length) {
+    await ctx.db.upsert("account_metrics", metricUpserts, "metric_id", {
+      returning: false,
+    });
+    out.accountMetrics = metricUpserts.length;
+  }
   return out;
 }
 
@@ -603,6 +609,72 @@ async function modeAnalytics(ctx, allConns) {
   };
   const apiWarnings = [];
   const apiNotes = [];
+  const persistJobs = [];
+  /* Mode banyak akun (Semua Brand) menabrak batas subrequest
+   * Worker bila tiap akun menarik semua endpoint per postingan.
+   * Mode hemat: channel YouTube di-batch, insight per postingan
+   * Threads/IG dan video.list TikTok dilewati, persist di-batch.
+   * Mode brand tunggal (sedikit koneksi) tetap jalur penuh. */
+  const lean = allConns.length > 6;
+  const ytPrefetch = new Map();
+  if (lean) {
+    const ytConns = allConns.filter(
+      (c) => c.platform === "YouTube" && c.platform_user_id && c.access_token
+    );
+    if (ytConns.length > 1) {
+      try {
+        const batchToken = await ensureFreshToken(ctx, ytConns[0]);
+        const ids = [...new Set(ytConns.map((c) => c.platform_user_id))];
+        const chRes = await fetchWithTimeout(
+          "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=" +
+            ids.map(encodeURIComponent).join(","),
+          { headers: { Authorization: `Bearer ${batchToken}` } }
+        );
+        const chJson = await chRes.json().catch(() => ({}));
+        const byId = new Map((chJson.items || []).map((i) => [i.id, i]));
+        const videoIdsByConn = new Map();
+        await Promise.all(
+          ytConns.map(async (c) => {
+            const item = byId.get(c.platform_user_id);
+            if (!item) return;
+            ytPrefetch.set(c.conn_id, { channelItem: item, videos: [] });
+            const uploadsId =
+              item.contentDetails &&
+              item.contentDetails.relatedPlaylists &&
+              item.contentDetails.relatedPlaylists.uploads;
+            if (!uploadsId) return;
+            const plRes = await fetchWithTimeout(
+              `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=5`,
+              { headers: { Authorization: `Bearer ${batchToken}` } }
+            );
+            const plJson = await plRes.json().catch(() => ({}));
+            videoIdsByConn.set(
+              c.conn_id,
+              (plJson.items || [])
+                .map((x) => x.contentDetails && x.contentDetails.videoId)
+                .filter(Boolean)
+            );
+          })
+        );
+        const allVideoIds = [...new Set([...videoIdsByConn.values()].flat())].slice(0, 50);
+        if (allVideoIds.length) {
+          const vRes = await fetchWithTimeout(
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${allVideoIds.join(",")}`,
+            { headers: { Authorization: `Bearer ${batchToken}` } }
+          );
+          const vJson = await vRes.json().catch(() => ({}));
+          const vById = new Map((vJson.items || []).map((v) => [v.id, v]));
+          for (const [connId, vids] of videoIdsByConn) {
+            const pre = ytPrefetch.get(connId);
+            if (pre) pre.videos = vids.map((id) => vById.get(id)).filter(Boolean);
+          }
+        }
+      } catch (err) {
+        apiWarnings.push(`YouTube batch: ${err.message}`);
+        ytPrefetch.clear();
+      }
+    }
+  }
 
   const analyticsTasks = allConns.map(async (conn) => {
     /* Satu entri per akun terhubung di byPlatform[p].accounts —
@@ -621,13 +693,16 @@ async function modeAnalytics(ctx, allConns) {
       : null;
     if (acct) summary.byPlatform[conn.platform].accounts.push(acct);
     if (!conn.access_token) return;
-    const token = await ensureFreshToken(ctx, conn);
+    const ytPre = ytPrefetch.get(conn.conn_id) || null;
+    const token = ytPre ? conn.access_token : await ensureFreshToken(ctx, conn);
     const p = conn.platform;
     const metricRows = [];
     let followers = null;
     let accountTotalViews = null;
     try {
       if (p === "YouTube") {
+        let channelItem = ytPre ? ytPre.channelItem : null;
+        if (!channelItem) {
         const chUrl = conn.platform_user_id
           ? `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${encodeURIComponent(conn.platform_user_id)}`
           : "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true";
@@ -639,7 +714,8 @@ async function modeAnalytics(ctx, allConns) {
           apiWarnings.push(`YouTube (${conn.username}): ${chJson.error.message}`);
           return;
         }
-        const channelItem = chJson.items && chJson.items[0];
+        channelItem = chJson.items && chJson.items[0];
+        }
         if (!channelItem) {
           apiWarnings.push(
             `YouTube (${conn.username}): Channel tidak ditemukan pada akun Google ini. Pastikan memilih Brand Account channel saat login OAuth.`
@@ -665,7 +741,9 @@ async function modeAnalytics(ctx, allConns) {
           channelItem.contentDetails.relatedPlaylists &&
           channelItem.contentDetails.relatedPlaylists.uploads;
         let ids = [];
-        if (uploadsId) {
+        if (ytPre) {
+          ids = ytPre.videos.map((v) => v.id);
+        } else if (uploadsId) {
           const plRes = await fetchWithTimeout(
             `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=15`,
             { headers: { Authorization: `Bearer ${token}` } }
@@ -676,12 +754,16 @@ async function modeAnalytics(ctx, allConns) {
             .filter(Boolean);
         }
         if (ids.length > 0) {
-          const vRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${ids.join(",")}`,
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-          const vJson = await vRes.json().catch(() => ({}));
-          for (const v of vJson.items || []) {
+          let vItems = ytPre ? ytPre.videos : null;
+          if (!vItems) {
+            const vRes = await fetchWithTimeout(
+              `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${ids.join(",")}`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const vJson = await vRes.json().catch(() => ({}));
+            vItems = vJson.items || [];
+          }
+          for (const v of vItems) {
             const views = parseInt((v.statistics && v.statistics.viewCount) || 0);
             const likes = parseInt((v.statistics && v.statistics.likeCount) || 0);
             const comments = parseInt(
@@ -773,7 +855,9 @@ async function modeAnalytics(ctx, allConns) {
 
         const mediaJson = await mediaRes.json().catch(() => ({}));
         const mediaItems = (mediaJson.data || []).slice(0, 6);
-        const reachResults = await Promise.all(
+        const reachResults = lean
+          ? mediaItems.map(() => 0)
+          : await Promise.all(
           mediaItems.map(async (m) => {
             try {
               const insRes = await fetchWithTimeout(
@@ -893,7 +977,9 @@ async function modeAnalytics(ctx, allConns) {
 
         // video.list butuh scope video.list (tidak disetujui audit):
         // kegagalannya bukan offline, views saja yang tidak tersedia.
-        const vRes = await fetchWithTimeout(
+        const vRes = lean && !statsOk
+          ? null
+          : await fetchWithTimeout(
           "https://open.tiktokapis.com/v2/video/list/?fields=id,title,create_time,view_count,like_count,comment_count,share_count",
           {
             method: "POST",
@@ -1008,6 +1094,7 @@ async function modeAnalytics(ctx, allConns) {
         // lain. Best-effort — gagal di sini tidak membatalkan
         // ringkasan level akun di atas.
         try {
+          if (lean) throw Object.assign(new Error("lean"), { leanSkip: true });
           const listRes = await fetchWithTimeout(
             "https://graph.threads.net/v1.0/me/threads" +
               "?fields=id,text,timestamp,permalink&limit=10" +
@@ -1083,9 +1170,10 @@ async function modeAnalytics(ctx, allConns) {
             });
           }
         } catch (e) {
-          apiWarnings.push(
-            `Threads (${conn.username}): metrik per postingan gagal: ${e.message}`
-          );
+          if (!e.leanSkip)
+            apiWarnings.push(
+              `Threads (${conn.username}): metrik per postingan gagal: ${e.message}`
+            );
         }
       }
     } catch (err) {
@@ -1093,25 +1181,20 @@ async function modeAnalytics(ctx, allConns) {
       return;
     }
 
-    // Persist best-effort; kegagalan simpan tidak menggagalkan
-    // ringkasan, tapi dilaporkan sebagai warning.
-    try {
-      const persisted = await persistAnalytics(ctx, conn, {
-        followers,
-        totalViews: accountTotalViews,
-        metricRows,
-      });
-      summary.persisted.contentMetrics += persisted.contentMetrics;
-      summary.persisted.accountMetrics += persisted.accountMetrics;
-      summary.persisted.skippedAccountMetrics += persisted.skippedAccountMetrics;
-    } catch (err) {
-      apiWarnings.push(
-        `${p} (${conn.username}): metrik gagal disimpan: ${err.message}`
-      );
-    }
+    persistJobs.push({ conn, followers, totalViews: accountTotalViews, metricRows });
   });
 
   await Promise.all(analyticsTasks);
+  /* Persist di-batch (bukan per akun) supaya mode Semua Brand
+   * tidak kehabisan subrequest hanya untuk menyimpan metrik. */
+  try {
+    const persisted = await persistAnalyticsBatch(ctx, persistJobs);
+    summary.persisted.contentMetrics += persisted.contentMetrics;
+    summary.persisted.accountMetrics += persisted.accountMetrics;
+    summary.persisted.skippedAccountMetrics += persisted.skippedAccountMetrics;
+  } catch (err) {
+    apiWarnings.push(`Metrik gagal disimpan: ${err.message}`);
+  }
   for (const info of Object.values(summary.byPlatform)) {
     (info.accounts || []).sort((a, b) =>
       `${a.brand_name}|${a.username}`.localeCompare(`${b.brand_name}|${b.username}`)
