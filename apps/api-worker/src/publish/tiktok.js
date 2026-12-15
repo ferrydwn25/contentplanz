@@ -364,12 +364,21 @@ export async function publishTikTokVideo(input) {
   let privacyLevel = input.privacyLevel || null;
   if (privacyLevel) {
     if (privacyOptions.length > 0 && !privacyOptions.includes(privacyLevel)) {
-      throw new TikTokPublishError(
-        "privacy_level_tidak_diizinkan",
-        `privacy_level ${privacyLevel} tidak diizinkan untuk kreator ini. Pilihan yang tersedia: ${privacyOptions.join(", ")}.`,
-        { retryable: false }
-      );
+      // Akun privat tidak menawarkan PUBLIC_TO_EVERYONE: pakai opsi
+      // terpublik yang tersedia, jangan gagalkan publish.
+      const fallback = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"]
+        .find((o) => privacyOptions.includes(o));
+      if (!fallback) {
+        throw new TikTokPublishError(
+          "privacy_level_tidak_diizinkan",
+          `privacy_level ${privacyLevel} tidak diizinkan untuk kreator ini. Pilihan yang tersedia: ${privacyOptions.join(", ")}.`,
+          { retryable: false }
+        );
+      }
+      privacyLevel = fallback;
     }
+  } else if (privacyOptions.includes("PUBLIC_TO_EVERYONE")) {
+    privacyLevel = "PUBLIC_TO_EVERYONE";
   } else if (privacyOptions.includes("SELF_ONLY")) {
     privacyLevel = "SELF_ONLY";
   } else if (privacyOptions.length > 0) {
@@ -459,7 +468,7 @@ export async function publishTikTokVideo(input) {
   }
 
   const poll = await pollTikTokStatus(input.accessToken, publishId);
-  return statusResult(poll);
+  return { ...statusResult(poll), privacyLevel };
 }
 
 /** Wrapper baris contents -> hasil seragam dispatcher. */
@@ -523,8 +532,10 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
       accessToken,
       openId,
       title,
-      // SELF_ONLY selama audit belum lolos; env mengubahnya nanti.
-      privacyLevel: (ctx.env && ctx.env.TIKTOK_PRIVACY_LEVEL) || "SELF_ONLY",
+      // Audit TikTok lolos 15 Des 2026 (app Live): default publik.
+      // Env tetap bisa menimpa; akun privat jatuh ke opsi terpublik
+      // yang diizinkan kreator (lihat publishTikTokVideo).
+      privacyLevel: (ctx.env && ctx.env.TIKTOK_PRIVACY_LEVEL) || "PUBLIC_TO_EVERYONE",
       ...sourceInput,
       resumePublishId: resumeMatch ? resumeMatch[1] : undefined,
     });
@@ -536,6 +547,7 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
         ok: true,
         platformPostId: out.platformPostId || out.publishId,
         publishId: out.publishId,
+        privacyLevel: out.privacyLevel,
         conn_id: conn && conn.conn_id,
       };
     }
