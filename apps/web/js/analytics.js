@@ -16,9 +16,11 @@
 //   * Pertumbuhan followers + likes/komentar per konten: tab Sheet
 //     ACCOUNT_METRICS / CONTENT_METRICS lewat bootstrap (state.accountMetrics
 //     / state.contentMetrics — dipetakan di core.js bootstrapApp()).
-//   * Demografi: HANYA bila Insights resmi platform menyediakannya
-//     (saat ini TIDAK ADA field demografi di social-sync maupun di Sheet).
-//     Bila tidak ada -> empty state jujur, TIDAK ADA angka contoh/palsu.
+//   * Demografi: kartu DIHILANGKAN kecuali data demografi nyata dari API
+//     resmi benar-benar ada (keputusan Ferry 15 Des 2026). Audit scope:
+//     TikTok & Threads tidak menyediakan API demografi pemilik akun;
+//     YouTube butuh scope youtubeAnalytics.readonly (belum diminta);
+//     Instagram butuh instagram_manage_insights (belum diminta).
 // - Semua konten dari Sheets/API di-escape dengan esc() sebelum innerHTML.
 // - Retensi di social-sync adalah ESTIMASI dari engagement rate, bukan data
 //   retensi asli platform — label "(estimasi)" selalu ditampilkan.
@@ -226,11 +228,9 @@
          * Sumber yang sah HANYA Insights resmi platform (mis. Instagram
          * follower_demographics, YouTube Analytics demographics) yang
          * diteruskan social-sync sebagai byPlatform[p].demographics, atau
-         * kolom demografi di ACCOUNT_METRICS. HARI INI KEDUANYA TIDAK ADA:
-         * social-sync mode=analytics tidak mengembalikan field demografi
-         * apa pun, dan tab Sheet tidak punya kolom demografi — jadi fungsi
-         * ini mengembalikan null dan UI menampilkan empty state. JANGAN
-         * pernah mengisi angka contoh di sini. */
+         * kolom demografi di ACCOUNT_METRICS. HARI INI KEDUANYA TIDAK ADA,
+         * jadi fungsi ini mengembalikan null dan kartu demografi
+         * disembunyikan seluruhnya. JANGAN pernah mengisi angka contoh. */
         function anDemographicsFor(platform) {
             const s = state.liveAnalytics || {};
             const fromApi = s.byPlatform && s.byPlatform[platform] && s.byPlatform[platform].demographics;
@@ -506,7 +506,7 @@
             /* (3) Tabel konten teratas platform itu. */
             renderPlatformTopTable(platform);
 
-            /* (4) Demografi — empty state jujur bila tidak ada datanya. */
+            /* (4) Demografi — kartu hanya tampil bila datanya nyata ada. */
             renderPlatformDemographics(platform);
         }
 
@@ -573,19 +573,19 @@
         }
 
         function renderPlatformDemographics(platform) {
+            const card = document.getElementById('an-demographics-card');
             const wrap = document.getElementById('an-demographics');
             if (!wrap) return;
             const demo = anDemographicsFor(platform);
             if (!demo) {
-                wrap.innerHTML = `
-                    <div class="an-empty">
-                        <p class="font-bold text-gray-700 mb-1">Belum ada data demografi</p>
-                        <p>Usia, gender, dan lokasi audiens hanya tersedia dari Insights resmi ${esc(platform)} lewat akun yang terhubung — dan data itu belum pernah ditarik/disimpan (social-sync saat ini tidak mengambil demografi, dan tab ACCOUNT_METRICS tidak punya kolom demografi).</p>
-                        <p class="mt-2">Yang dibutuhkan: ${esc(anDemoRequirement(platform))}</p>
-                        <p class="mt-2 text-gray-400">Data tren/referensi publik (Apify) TIDAK dipakai di sini — Apify tidak menyediakan demografi privat audiens akun sendiri.</p>
-                    </div>`;
+                /* Tidak ada API/scope demografi untuk platform ini saat ini
+                 * (TikTok/Threads: tidak disediakan; YouTube/IG: scope belum
+                 * dimiliki) — hilangkan kartunya, jangan tampilkan kosong. */
+                if (card) card.classList.add('hidden');
+                wrap.innerHTML = '';
                 return;
             }
+            if (card) card.classList.remove('hidden');
             /* Jalur ini aktif hanya bila social-sync / Sheet suatu saat
              * benar-benar mengirim demografi. Format yang diterima:
              * { age: [{label, value}], gender: [{label, value}],
@@ -615,19 +615,3 @@
                 <p class="text-[11px] text-gray-400 mt-4">Sumber: Insights resmi ${esc(platform)} lewat akun terhubung.</p>`;
         }
 
-        /* Penjelasan per platform tentang apa yang harus ditambahkan agar
-         * demografi bisa tampil — TANPA mengklaim sudah tersedia. */
-        function anDemoRequirement(platform) {
-            switch (platform) {
-                case 'Instagram':
-                    return 'Instagram Graph API: metrik follower_demographics untuk IG Business yang tertaut ke Page (butuh izin & endpoint insights baru di social-sync + kolom di ACCOUNT_METRICS).';
-                case 'YouTube':
-                    return 'YouTube Analytics API (scope youtubeAnalytics.readonly): laporan demografi channel — endpoint terpisah dari YouTube Data API yang dipakai sekarang.';
-                case 'TikTok':
-                    return 'TikTok Research/Display API tidak menyediakan demografi audiens pemilik akun secara umum — demografi TikTok umumnya hanya di TikTok Studio / Creator Tools resmi.';
-                case 'Threads':
-                    return 'Threads API saat ini tidak menyediakan endpoint demografi audiens.';
-                default:
-                    return 'Insights resmi platform lewat akun terhubung.';
-            }
-        }

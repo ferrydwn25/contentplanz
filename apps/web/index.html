@@ -935,7 +935,12 @@
                         </div>
                     </div>
 
-                    <div class="apple-card p-6">
+                    <!-- Demografi: kartu hanya tampil bila data demografi nyata
+                         dari API resmi platform benar-benar ada (lihat
+                         renderPlatformDemographics). Default tersembunyi:
+                         TikTok/Threads tidak punya API demografi pemilik akun,
+                         YouTube/IG scope-nya belum dimiliki. -->
+                    <div id="an-demographics-card" class="apple-card p-6 hidden">
                         <h4 class="font-bold text-base text-gray-900 mb-1">Demografi Audiens</h4>
                         <p class="text-xs text-gray-500 mb-4">Usia, gender, dan lokasi — hanya dari Insights resmi platform lewat akun terhubung.</p>
                         <div id="an-demographics"></div>
