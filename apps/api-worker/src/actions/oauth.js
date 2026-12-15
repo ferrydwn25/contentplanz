@@ -59,7 +59,7 @@ const STATE_TTL_MS = 15 * 60 * 1000;
 const THREADS_SCOPE =
   "threads_basic,threads_content_publish,threads_manage_replies,threads_manage_insights";
 const TIKTOK_SCOPE =
-  "user.info.basic,user.info.stats,video.list,video.publish,video.upload";
+  "user.info.basic,video.publish,video.upload";
 const YOUTUBE_SCOPE =
   "https://www.googleapis.com/auth/youtube.upload " +
   "https://www.googleapis.com/auth/youtube.force-ssl " +
