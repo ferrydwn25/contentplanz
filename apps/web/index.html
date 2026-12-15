@@ -50,6 +50,7 @@
                 <span class="flex items-center gap-3"><i class="ph ph-chat-circle-text text-lg"></i> Balasan</span>
                 <span id="inbox-badge" class="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full hidden">0</span>
             </a>
+            <a onclick="navigate('automation')" id="nav-automation" class="nav-item"><i class="ph ph-lightning text-lg"></i> Otomasi Komentar</a>
             <a onclick="navigate('analytics')" id="nav-analytics" class="nav-item"><i class="ph ph-chart-bar text-lg"></i> Analitik</a>
             <a onclick="navigate('ideas')" id="nav-ideas" class="nav-item"><i class="ph ph-trend-up text-lg"></i> Ide & Tren</a>
             <a onclick="navigate('assets')" id="nav-assets" class="nav-item"><i class="ph ph-images text-lg"></i> Aset & Drive</a>
@@ -1012,6 +1013,59 @@
             </div>
 
             <!-- 9. VIEW: PENGATURAN & SLOT POSTING + OAUTH -->
+
+            <div id="view-automation" class="view-section hidden max-w-5xl mx-auto space-y-6">
+                <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900">Otomasi keyword komentar</h2>
+                <p class="text-sm text-gray-500">Balas komentar otomatis per akun atau per postingan. Engine jalan tiap jam bareng dispatcher publish. Aturan baru default nonaktif, tidak ada balasan sebelum kamu aktifkan.</p>
+                <div class="apple-card p-6 space-y-3 text-xs text-gray-500" id="automation-platform-notes">Memuat batasan platform...</div>
+                <div class="apple-card p-6 space-y-4">
+                    <h3 class="text-lg font-bold text-gray-900">Aturan baru</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div><label class="apple-label">Nama aturan</label><input id="auto-name" class="apple-input" placeholder="Misal: Keyword harga"></div>
+                        <div><label class="apple-label">Akun</label><select id="auto-connection" onchange="onAutomationConnectionChange()" class="apple-input"></select></div>
+                        <div><label class="apple-label">Level</label><select id="auto-scope" onchange="onAutomationScopeChange()" class="apple-input"><option value="account">Per akun (semua postingan terbaru)</option><option value="post">Per postingan</option></select></div>
+                        <div id="auto-post-wrap" class="hidden"><label class="apple-label">Postingan tayang</label><select id="auto-post" class="apple-input"></select></div>
+                        <div><label class="apple-label">Keyword</label><input id="auto-keyword" class="apple-input" placeholder="Misal: harga"></div>
+                        <div><label class="apple-label">Pencocokan</label><select id="auto-match" class="apple-input"><option value="contains">Memuat keyword</option><option value="exact">Persis sama</option></select></div>
+                    </div>
+                    <div><label class="apple-label">Balasan (satu variasi per baris, pakai {name} untuk nama pengomentar)</label><textarea id="auto-replies" rows="3" class="apple-input" placeholder="Halo {name}, cek DM ya&#10;Siap {name}, detailnya di bio"></textarea></div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div><label class="apple-label">Balasan cadangan (komentar tanpa keyword)</label><input id="auto-fallback" class="apple-input" placeholder="Makasih sudah komen {name}"></div>
+                        <label class="flex items-center gap-2 text-xs font-bold cursor-pointer pt-6"><input type="checkbox" id="auto-fallback-enabled" class="w-4 h-4 accent-emerald-600 cursor-pointer"> Aktifkan balasan cadangan</label>
+                        <div><label class="apple-label">Kata yang dilewati (satu per baris)</label><textarea id="auto-skip" rows="2" class="apple-input" placeholder="judi&#10;spam"></textarea></div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="apple-label">Jeda (detik)</label><input type="number" id="auto-delay" value="0" min="0" max="3600" class="apple-input"></div>
+                            <div><label class="apple-label">Batas per orang</label><input type="number" id="auto-max-person" value="1" min="1" max="20" class="apple-input"></div>
+                        </div>
+                    </div>
+                    <div id="auto-dm-wrap" class="hidden space-y-2">
+                        <label class="flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" id="auto-send-dm" class="w-4 h-4 accent-emerald-600 cursor-pointer"> Komentar ke DM (Instagram private reply)</label>
+                        <input id="auto-dm-reply" class="apple-input" placeholder="Teks DM, misal: Halo {name}, ini link katalognya">
+                    </div>
+                    <label class="flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" id="auto-active" class="w-4 h-4 accent-emerald-600 cursor-pointer"> Langsung aktifkan aturan ini</label>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="saveAutomationRule()" class="apple-btn px-4 py-2 text-xs">Simpan aturan</button>
+                        <input id="auto-test-text" class="apple-input py-2 text-xs w-56" placeholder="Teks komentar contoh">
+                        <button type="button" onclick="testAutomationRule()" class="apple-btn px-4 py-2 text-xs">Tes dry-run</button>
+                    </div>
+                    <p id="automation-test-result" class="text-xs text-gray-500"></p>
+                </div>
+                <div class="apple-card p-6 space-y-4">
+                    <div class="flex justify-between items-center border-b border-gray-100 pb-4">
+                        <h3 class="text-lg font-bold text-gray-900">Aturan</h3>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="runAutomationNow(true)" class="apple-btn px-4 py-2 text-xs whitespace-nowrap">Dry-run engine</button>
+                            <button type="button" onclick="runAutomationNow(false)" class="apple-btn px-4 py-2 text-xs whitespace-nowrap">Jalankan sekarang</button>
+                        </div>
+                    </div>
+                    <div id="automation-rules-list" class="space-y-3 text-xs text-gray-500">Memuat...</div>
+                </div>
+                <div class="apple-card p-6 space-y-4">
+                    <h3 class="text-lg font-bold text-gray-900">Log eksekusi</h3>
+                    <div id="automation-log-list" class="space-y-2 text-xs text-gray-500">Memuat...</div>
+                </div>
+            </div>
+
             <div id="view-settings" class="view-section hidden max-w-5xl mx-auto space-y-6">
                 <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900">Akun & brand</h2>
 
@@ -1130,6 +1184,7 @@
     <script src="/js/composer.js" defer></script>
     <script src="/js/assets.js" defer></script>
     <script src="/js/settings.js" defer></script>
+    <script src="/js/automation.js" defer></script>
     <script src="/js/brand.js" defer></script>
     <script src="/js/projects.js" defer></script>
     <script src="/js/ai-assistant.js" defer></script>

@@ -5,7 +5,7 @@
 // Supabase Auth (Authorization: Bearer, lihat auth.js) ke API Worker;
 // bootstrap hanya jalan setelah login (gate di DOMContentLoaded).
 // Basis API dari js/config.js (apiUrl).
-        const ALL_VIEWS = ['calendar', 'feeds', 'swipe', 'composer', 'inbox', 'analytics', 'ideas', 'assets', 'brandcontext', 'settings'];
+        const ALL_VIEWS = ['calendar', 'feeds', 'swipe', 'composer', 'inbox', 'automation', 'analytics', 'ideas', 'assets', 'brandcontext', 'settings'];
         /* Kalender membuka bulan BERJALAN (waktu lokal) — sebelumnya
          * calYear/calMonth di-hardcode November 2026. */
         const _nowLocal = new Date();
@@ -311,7 +311,7 @@
 
             const titles = {
                 swipe: 'Swipe (Batch AI)', calendar: 'Kalender', feeds: 'Feeds & Grid', composer: 'Buat Post', inbox: 'Balasan',
-                analytics: 'Analitik', ideas: 'Ide & Tren', assets: 'Aset', brandcontext: 'Learning & Brand DNA', settings: 'Pengaturan', projects: 'Projects', aiassistant: 'Planz AI'
+                automation: 'Otomasi Komentar', analytics: 'Analitik', ideas: 'Ide & Tren', assets: 'Aset', brandcontext: 'Learning & Brand DNA', settings: 'Pengaturan', projects: 'Projects', aiassistant: 'Planz AI'
             };
             document.getElementById('header-title').innerText = titles[viewName] || viewName;
             /* Pindah view: kembalikan scroll kontainer ke atas. Tanpa ini,
@@ -435,6 +435,7 @@
             swipe: () => { updateSwipeDNAIndicator(); if (typeof renderSwipeBatchHistory === 'function') renderSwipeBatchHistory(); },
             composer: () => { renderComposerQueue(); updateLivePreview(); },
             inbox: () => renderUnifiedInbox(),
+            automation: () => renderAutomationView(),
             analytics: () => renderAnalyticsDashboard(),
             ideas: () => renderIdeasDashboard(),
             assets: () => renderAssetsGallery(),

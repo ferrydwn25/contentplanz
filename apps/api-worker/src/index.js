@@ -25,6 +25,7 @@ import { oauthHttp } from "./actions/oauth.js";
 import { apifyHttp, socialSyncHttp } from "./actions/social.js";
 import { runDispatcher } from "./publish/dispatcher.js";
 import { mcpHttp } from "./actions/mcp.js";
+import { runCommentAutomations } from "./actions/automation.js";
 
 async function readJson(request) {
   try {
@@ -156,10 +157,18 @@ export default {
     const ctx = await buildContext(env, request, {});
     ctx.authType = "server"; // cron Worker sendiri, bukan request luar
     ctx.executionCtx = executionCtx;
+    // Satu cron per jam yang sama: dispatcher publish dulu, lalu
+    // engine otomasi keyword komentar (no-op bila tidak ada aturan
+    // aktif). Tidak ada cron kedua supaya tidak dobel publish.
     executionCtx.waitUntil(
-      runDispatcher(ctx, { source: "cron", cron: event.cron }).catch((err) =>
-        console.error("dispatcher cron gagal:", err && err.message)
-      )
+      runDispatcher(ctx, { source: "cron", cron: event.cron })
+        .catch((err) =>
+          console.error("dispatcher cron gagal:", err && err.message)
+        )
+        .then(() => runCommentAutomations(ctx, { source: "cron" }))
+        .catch((err) =>
+          console.error("otomasi komentar cron gagal:", err && err.message)
+        )
     );
   },
 };
