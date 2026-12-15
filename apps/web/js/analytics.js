@@ -67,11 +67,21 @@
 
         function anConnectionFor(platform) {
             const conns = (state.connections || []).filter(c => String(c.platform) === platform);
+            const best = list => list.find(c => String(c.status || '').toLowerCase() === 'connected') || list[0] || null;
             if (state.activeBrand && state.activeBrand !== 'ALL') {
                 const scoped = conns.filter(c => String(c.brand_name) === String(state.activeBrand));
-                if (scoped.length > 0) return scoped[0];
+                if (scoped.length > 0) return best(scoped);
             }
-            return conns[0] || null;
+            return best(conns);
+        }
+
+        /* Koneksi berstatus Connected = akun terhubung, titik. Status
+         * analitik tidak boleh "Offline token kedaluwarsa" hanya karena
+         * metriknya tidak bisa ditarik (mis. scope TikTok user.info.stats
+         * & video.list belum disetujui audit) — itu soal ketersediaan
+         * data, bukan soal token. */
+        function anConnIsConnected(conn) {
+            return !!conn && String(conn.status || '').toLowerCase() === 'connected';
         }
 
         /* Baris metrik Sheet untuk satu platform (+ brand aktif bila ada).
@@ -288,20 +298,28 @@
                 pContainer.innerHTML = '';
                 ['YouTube', 'Instagram', 'TikTok', 'Threads'].forEach(p => {
                     const info = s.byPlatform[p] || {};
+                    const connOk = anConnIsConnected(anConnectionFor(p));
+                    const live = info.connected || connOk;
+                    /* Metrik yang scope-nya belum disetujui tampil "—",
+                     * bukan 0 seolah data asli. */
+                    const follTxt = info.followersAvailable === false ? '—' : (info.followers || 0).toLocaleString();
+                    const viewsTxt = info.viewsAvailable === false ? '—' : (info.views || 0).toLocaleString();
+                    const engTxt = info.viewsAvailable === false ? '—' : (info.engagement || 0).toLocaleString();
                     pContainer.innerHTML += `
                         <div class="apple-card p-5 space-y-2">
                             <div class="flex justify-between items-center">
                                 <span class="font-extrabold text-sm text-gray-900">${p}</span>
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${info.connected ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">
-                                    ${info.connected ? 'API Live' : 'Offline'}
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${live ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">
+                                    ${info.connected ? 'API Live' : connOk ? 'Terhubung' : 'Offline'}
                                 </span>
                             </div>
                             <div class="grid grid-cols-2 gap-2 pt-2 text-xs">
-                                <div><span class="text-gray-400 block text-[10px]">Followers</span><strong>${(info.followers || 0).toLocaleString()}</strong></div>
-                                <div><span class="text-gray-400 block text-[10px]">Views/Reach</span><strong>${(info.views || 0).toLocaleString()}</strong></div>
-                                <div><span class="text-gray-400 block text-[10px]">Interaksi</span><strong>${(info.engagement || 0).toLocaleString()}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Followers</span><strong>${follTxt}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Views/Reach</span><strong>${viewsTxt}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Interaksi</span><strong>${engTxt}</strong></div>
                                 <div><span class="text-gray-400 block text-[10px]">Retensi</span><strong class="text-indigo-600">${info.retention ? info.retention + '%' : '-'}</strong></div>
                             </div>
+                            ${info.metricsNote ? `<p class="text-[10px] text-gray-400 leading-relaxed pt-1">${esc(info.metricsNote)}</p>` : ''}
                         </div>
                     `;
                 });
@@ -380,24 +398,38 @@
                     : 'Akun belum terhubung';
             }
             const badgeEl = document.getElementById('an-detail-badge');
+            const connOk = anConnIsConnected(conn);
             if (badgeEl) {
-                /* BUG 4: akun ADA di Sheet tapi token ditolak API (mis.
-                 * Threads expired 20 Nov 2026) bukan "belum terhubung". */
+                /* Status dari koneksi, bukan ketersediaan metrik: akun
+                 * Connected yang metriknya tidak bisa ditarik (scope
+                 * belum disetujui) tetap "Terhubung", bukan Offline.
+                 * "Token kedaluwarsa" hanya bila koneksinya memang
+                 * tidak berstatus Connected. */
                 badgeEl.innerText = info.connected ? 'API Live — data dari akun terhubung'
+                    : connOk ? 'Terhubung — data metrik terbatas'
                     : (conn ? 'Offline — token kedaluwarsa, perlu hubungkan ulang' : 'Offline — akun belum terhubung');
-                badgeEl.className = 'text-[10px] font-bold px-2 py-1 rounded-full ' + (info.connected ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500');
+                badgeEl.className = 'text-[10px] font-bold px-2 py-1 rounded-full ' + ((info.connected || connOk) ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500');
+            }
+            const noteEl = document.getElementById('an-detail-metrics-note');
+            if (noteEl) {
+                noteEl.innerText = info.metricsNote || '';
+                noteEl.classList.toggle('hidden', !info.metricsNote);
             }
 
             /* (1) Ringkasan akun. ER dihitung dari angka live yang sama;
              * retensi diberi label estimasi karena social-sync memang hanya
              * mengestimasi retensi dari ER (lihat api/social-sync.js). */
+            /* Angka yang tidak bisa ditarik karena scope belum
+             * disetujui tampil "—" + catatan di atas, bukan 0. */
+            const follNA = info.followersAvailable === false;
+            const viewsNA = info.viewsAvailable === false;
             const kpis = [
-                { label: 'Followers', value: anFmt(info.followers), cls: '' },
-                { label: 'Views / Reach', value: anFmt(info.views), cls: 'text-blue-600' },
-                { label: 'Interaksi', value: anFmt(info.engagement), cls: 'text-purple-600' },
-                { label: 'Engagement Rate', value: anPct(info.engagement, info.views) + '%', cls: 'text-green-600' },
+                { label: 'Followers', value: follNA ? '—' : anFmt(info.followers), cls: '' },
+                { label: 'Views / Reach', value: viewsNA ? '—' : anFmt(info.views), cls: 'text-blue-600' },
+                { label: 'Interaksi', value: viewsNA ? '—' : anFmt(info.engagement), cls: 'text-purple-600' },
+                { label: 'Engagement Rate', value: viewsNA ? '—' : anPct(info.engagement, info.views) + '%', cls: 'text-green-600' },
                 { label: 'Est. Retensi', value: info.retention ? info.retention + '%' : '-', cls: 'text-indigo-600' },
-                { label: 'Konten terhitung', value: anFmt(info.posts), cls: '' }
+                { label: 'Konten terhitung', value: viewsNA ? '—' : anFmt(info.posts), cls: '' }
             ];
             const kpiEl = document.getElementById('an-detail-kpis');
             if (kpiEl) {

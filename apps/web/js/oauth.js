@@ -43,8 +43,42 @@
          * dua akun platform yang sama terhubung, connected=true bila SATU
          * saja berhasil; "Perlu hubungkan ulang" hanya bila semuanya gagal.
          * ===================================================================== */
+        /* Satu akun, satu baris status terbaik: row lama non-Connected
+         * (disconnected/expired) untuk platform+username yang sama
+         * disembunyikan bila akun itu sudah Connected lagi (mis. di
+         * brand lain) — jangan tampil kuning "Perlu hubungkan ulang"
+         * untuk akun yang sebenarnya sudah terhubung. Row Connected
+         * tidak pernah dibuang (multi-channel tetap tampil semua). */
+        function bestStatusConnections(conns) {
+            const keyOf = c => String(c.platform) + '|' + String(c.username || '').replace(/^@/, '').toLowerCase();
+            const connectedKeys = new Set((conns || [])
+                .filter(c => String(c.status || '').toLowerCase() === 'connected')
+                .map(keyOf));
+            return (conns || []).filter(c =>
+                String(c.status || '').toLowerCase() === 'connected' || !connectedKeys.has(keyOf(c))
+            );
+        }
+
+        /* Status live per akun bila social-sync menyediakannya
+         * (byPlatform[p].accounts, saat ini TikTok): satu akun expired
+         * tidak menguningkan akun lain yang sehat, dan sebaliknya.
+         * Tanpa data per akun, jatuh ke status per platform. */
+        function getConnLiveState(platform, conn, platformState) {
+            const live = state.liveAnalytics && state.liveAnalytics.byPlatform
+                ? state.liveAnalytics.byPlatform[platform] : null;
+            const accounts = live && Array.isArray(live.accounts) ? live.accounts : null;
+            if (accounts && accounts.length > 0 && conn) {
+                const norm = v => String(v || '').replace(/^@/, '').toLowerCase();
+                const hit = accounts.find(a =>
+                    norm(a.username) === norm(conn.username) &&
+                    String(a.brand_name || '') === String(conn.brand_name || ''));
+                if (hit) return hit.connected ? 'live' : 'expired';
+            }
+            return platformState;
+        }
+
         function getLiveOAuthStatus(platform) {
-            const conns = (state.connections || []).filter(c => String(c.platform) === platform);
+            const conns = bestStatusConnections((state.connections || []).filter(c => String(c.platform) === platform));
             if (conns.length === 0) return { state: 'not_connected', conns: conns };
             const live = state.liveAnalytics && state.liveAnalytics.byPlatform
                 ? state.liveAnalytics.byPlatform[platform] : null;
@@ -124,7 +158,8 @@
                         /* Status live, BUKAN status Sheet: live = hijau ✓;
                          * expired = kuning "Perlu hubungkan ulang" + tombol
                          * reconnect; unchecked = abu-abu "Belum diperiksa". */
-                        if (liveStatus.state === 'live') {
+                        const connState = getConnLiveState(p.name, c, liveStatus.state);
+                        if (connState === 'live') {
                             return `
                             <div class="flex items-center justify-between gap-1 bg-green-50 border border-green-200 text-green-800 rounded-lg px-2 py-1 mt-1">
                                 <span class="text-[10px] font-bold truncate" title="${esc(label)}">✓ ${esc(label)}</span>
@@ -132,7 +167,7 @@
                             </div>
                         `;
                         }
-                        if (liveStatus.state === 'expired') {
+                        if (connState === 'expired') {
                             return `
                             <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-2 py-1 mt-1">
                                 <div class="flex items-center justify-between gap-1">
@@ -212,10 +247,11 @@
                  * saja tidak cukup untuk menampilkan "Terhubung". */
                 let statusHtml = '';
                 let actionHtml = '';
-                if (liveStatus.state === 'live') {
+                const connState = getConnLiveState(p, conn, liveStatus.state);
+                if (connState === 'live') {
                     statusHtml = `<p class="text-xs font-bold text-green-700">✓ Terhubung (${esc(conn.username)}) — token terverifikasi API</p>`;
                     actionHtml = `<button type="button" onclick="disconnectOAuth('${conn.conn_id}', '${p}')" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer">Putuskan Hubungan</button>`;
-                } else if (liveStatus.state === 'expired') {
+                } else if (connState === 'expired') {
                     statusHtml = `<p class="text-xs font-bold text-amber-700">Perlu hubungkan ulang (${esc(conn.username)}) — token kedaluwarsa / ditolak API</p>`
                         + (liveStatus.reason ? `<p class="text-[11px] text-amber-700/80 leading-relaxed mt-1">${esc(liveStatus.reason)}</p>` : '');
                     actionHtml = `<div class="flex gap-2">

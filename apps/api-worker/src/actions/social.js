@@ -594,7 +594,7 @@ async function modeAnalytics(ctx, allConns) {
     byPlatform: {
       YouTube: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
       Instagram: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
-      TikTok: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
+      TikTok: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false, followersAvailable: false, viewsAvailable: false, metricsNote: "", accounts: [] },
       Threads: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
     },
     topPosts: [],
@@ -602,6 +602,7 @@ async function modeAnalytics(ctx, allConns) {
     persisted: { contentMetrics: 0, accountMetrics: 0, skippedAccountMetrics: 0 },
   };
   const apiWarnings = [];
+  const apiNotes = [];
 
   const analyticsTasks = allConns.map(async (conn) => {
     if (!conn.access_token) return;
@@ -816,88 +817,123 @@ async function modeAnalytics(ctx, allConns) {
       }
 
       if (p === "TikTok") {
-        const [uRes, vRes] = await Promise.all([
-          fetchWithTimeout(
-            "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,follower_count,likes_count,video_count",
+        const tt = summary.byPlatform.TikTok;
+        const markAccount = (connected) => {
+          tt.accounts.push({
+            username: conn.username,
+            brand_name: conn.brand_name,
+            connected,
+          });
+          if (connected) tt.connected = true;
+        };
+        const scopeNote =
+          "Data followers/views TikTok tidak tersedia: scope user.info.stats & video.list belum disetujui audit (yang disetujui hanya user.info.basic, video.publish, video.upload). Akun tetap terhubung untuk publish.";
+        const ttUserInfo = async (fields) => {
+          const r = await fetchWithTimeout(
+            `https://open.tiktokapis.com/v2/user/info/?fields=${fields}`,
             { headers: { Authorization: `Bearer ${token}` } }
-          ),
-          fetchWithTimeout(
-            "https://open.tiktokapis.com/v2/video/list/?fields=id,title,create_time,view_count,like_count,comment_count,share_count",
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${token}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ max_count: 15 }),
-            }
-          ),
-        ]);
-        const uJson = await uRes.json().catch(() => ({}));
-        if (uJson.error && uJson.error.code !== "ok") {
-          apiWarnings.push(
-            `TikTok (${conn.username}): ${uJson.error.message} — Klik tombol × lalu Hubungkan ulang TikTok untuk izin user.info.stats & video.list.`
           );
-          return;
-        }
-        summary.byPlatform.TikTok.connected = true;
-        const userData = (uJson.data && uJson.data.user) || {};
-        if (userData.follower_count === undefined) {
-          apiWarnings.push(
-            `TikTok (${conn.username}): Token lama belum memiliki izin 'user.info.stats'. Silakan klik × di sidebar lalu klik Hubungkan TikTok ulang.`
-          );
-        }
-        const foll = parseInt(userData.follower_count || 0);
-        followers = foll;
-        summary.totalFollowers += foll;
-        summary.byPlatform.TikTok.followers += foll;
+          return r.json().catch(() => ({}));
+        };
 
+        // Coba field stats dulu (token lama/sandbox mungkin punya
+        // scope-nya); bila ditolak, verifikasi token dengan field
+        // basic yang memang disetujui audit.
+        let uJson = await ttUserInfo(
+          "open_id,display_name,follower_count,likes_count,video_count"
+        );
+        let statsOk = !(uJson.error && uJson.error.code !== "ok");
+        if (!statsOk) {
+          const basicJson = await ttUserInfo("open_id,display_name,avatar_url");
+          if (basicJson.error && basicJson.error.code !== "ok") {
+            // Field basic pun ditolak = token memang mati/ditolak.
+            markAccount(false);
+            apiWarnings.push(
+              `TikTok (${conn.username}): ${basicJson.error.message || uJson.error.message}`
+            );
+            return;
+          }
+          uJson = basicJson;
+        }
+        markAccount(true);
+
+        const userData = (uJson.data && uJson.data.user) || {};
+        if (statsOk && userData.follower_count !== undefined) {
+          const foll = parseInt(userData.follower_count || 0);
+          followers = foll;
+          summary.totalFollowers += foll;
+          tt.followers += foll;
+          tt.followersAvailable = true;
+        } else {
+          statsOk = false;
+          tt.metricsNote = scopeNote;
+          apiNotes.push(`TikTok (${conn.username}): ${scopeNote}`);
+        }
+
+        // video.list butuh scope video.list (tidak disetujui audit):
+        // kegagalannya bukan offline, views saja yang tidak tersedia.
+        const vRes = await fetchWithTimeout(
+          "https://open.tiktokapis.com/v2/video/list/?fields=id,title,create_time,view_count,like_count,comment_count,share_count",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ max_count: 15 }),
+          }
+        );
         const vJson = await vRes.json().catch(() => ({}));
         if (vJson.error && vJson.error.code !== "ok") {
-          apiWarnings.push(`TikTok Videos (${conn.username}): ${vJson.error.message}`);
+          if (!tt.metricsNote) tt.metricsNote = scopeNote;
+          if (statsOk) {
+            apiNotes.push(`TikTok (${conn.username}): ${scopeNote}`);
+          }
+        } else {
+          tt.viewsAvailable = true;
+          let viewsSum = 0;
+          for (const v of (vJson.data && vJson.data.videos) || []) {
+            const views = parseInt(v.view_count || 0);
+            viewsSum += views;
+            const likes = parseInt(v.like_count || 0);
+            const comments = parseInt(v.comment_count || 0);
+            const shares = parseInt(v.share_count || 0);
+            const eng = likes + comments + shares;
+            const er = views > 0 ? (eng / views) * 100 : 0;
+            const estRetention = views > 0 ? Math.min(95, Math.round(50 + er * 3.5)) : 0;
+            summary.totalViews += views;
+            summary.totalLikes += likes;
+            summary.totalComments += comments;
+            summary.totalShares += shares;
+            tt.views += views;
+            tt.engagement += eng;
+            tt.posts += 1;
+            tt.retention = estRetention;
+            summary.topPosts.push({
+              platform: "TikTok",
+              brand: conn.brand_name,
+              title: v.title || "TikTok Video",
+              views,
+              engagement: eng,
+              er: er.toFixed(2) + "%",
+              retention: estRetention + "%",
+              retentionEstimated: true,
+            });
+            metricRows.push({
+              metric_id: `tiktok_${v.id}`,
+              brand_name: conn.brand_name,
+              platform: "TikTok",
+              views,
+              likes,
+              comments,
+              shares,
+              published_at: v.create_time
+                ? new Date(v.create_time * 1000).toISOString()
+                : null,
+            });
+          }
+          accountTotalViews = viewsSum;
         }
-        let viewsSum = 0;
-        for (const v of (vJson.data && vJson.data.videos) || []) {
-          const views = parseInt(v.view_count || 0);
-          viewsSum += views;
-          const likes = parseInt(v.like_count || 0);
-          const comments = parseInt(v.comment_count || 0);
-          const shares = parseInt(v.share_count || 0);
-          const eng = likes + comments + shares;
-          const er = views > 0 ? (eng / views) * 100 : 0;
-          const estRetention = views > 0 ? Math.min(95, Math.round(50 + er * 3.5)) : 0;
-          summary.totalViews += views;
-          summary.totalLikes += likes;
-          summary.totalComments += comments;
-          summary.totalShares += shares;
-          summary.byPlatform.TikTok.views += views;
-          summary.byPlatform.TikTok.engagement += eng;
-          summary.byPlatform.TikTok.posts += 1;
-          summary.byPlatform.TikTok.retention = estRetention;
-          summary.topPosts.push({
-            platform: "TikTok",
-            brand: conn.brand_name,
-            title: v.title || "TikTok Video",
-            views,
-            engagement: eng,
-            er: er.toFixed(2) + "%",
-            retention: estRetention + "%",
-            retentionEstimated: true,
-          });
-          metricRows.push({
-            metric_id: `tiktok_${v.id}`,
-            brand_name: conn.brand_name,
-            platform: "TikTok",
-            views,
-            likes,
-            comments,
-            shares,
-            published_at: v.create_time
-              ? new Date(v.create_time * 1000).toISOString()
-              : null,
-          });
-        }
-        accountTotalViews = viewsSum;
       }
 
       if (p === "Threads") {
@@ -1061,6 +1097,7 @@ async function modeAnalytics(ctx, allConns) {
   summary.topPosts = summary.topPosts.slice(0, 10);
 
   for (const w of apiWarnings) summary.insights.push(`⚠️ ${w}`);
+  for (const n of [...new Set(apiNotes)]) summary.insights.push(`ℹ️ ${n}`);
   if (summary.topPosts.length > 0) {
     summary.insights.push(
       `Konten performa tertinggi: "${summary.topPosts[0].title}" di ${summary.topPosts[0].platform} (${summary.topPosts[0].views.toLocaleString()} views, ER ${summary.topPosts[0].er}).`
