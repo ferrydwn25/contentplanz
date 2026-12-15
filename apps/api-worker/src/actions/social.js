@@ -386,9 +386,7 @@ async function modeFeeds(ctx, allConns, platform) {
             `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${videoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
-          const vJson = vRes
-          ? await vRes.json().catch(() => ({}))
-          : { error: { code: "scope_not_approved", message: "video.list scope belum disetujui" } };
+          const vJson = await vRes.json().catch(() => ({}));
           for (const v of vJson.items || []) {
             posts.push({
               id: v.id,
@@ -575,13 +573,16 @@ async function persistAnalyticsBatch(ctx, jobs) {
       updated_at: new Date().toISOString(),
     });
   }
-  if (newAccounts.length)
-    await ctx.db.upsert("accounts", newAccounts, "account_id", { returning: false });
-  if (metricUpserts.length) {
-    await ctx.db.upsert("account_metrics", metricUpserts, "metric_id", {
+  const dedup = (rows, key) => [...new Map(rows.map((r) => [r[key], r])).values()];
+  const newAcc = dedup(newAccounts, "account_id");
+  if (newAcc.length)
+    await ctx.db.upsert("accounts", newAcc, "account_id", { returning: false });
+  const metUp = dedup(metricUpserts, "metric_id");
+  if (metUp.length) {
+    await ctx.db.upsert("account_metrics", metUp, "metric_id", {
       returning: false,
     });
-    out.accountMetrics = metricUpserts.length;
+    out.accountMetrics = metUp.length;
   }
   return out;
 }
@@ -990,7 +991,9 @@ async function modeAnalytics(ctx, allConns) {
             body: JSON.stringify({ max_count: 15 }),
           }
         );
-        const vJson = await vRes.json().catch(() => ({}));
+        const vJson = vRes
+          ? await vRes.json().catch(() => ({}))
+          : { error: { code: "scope_not_approved", message: "video.list scope belum disetujui" } };
         if (vJson.error && vJson.error.code !== "ok") {
           if (!tt.metricsNote) tt.metricsNote = scopeNote;
           if (statsOk) {
