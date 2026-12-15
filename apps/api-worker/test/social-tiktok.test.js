@@ -83,7 +83,7 @@ test("TikTok scope stats ditolak: tetap connected, metrik tidak tersedia", async
   assert.equal(tt.viewsAvailable, false);
   assert.match(tt.metricsNote, /user\.info\.stats/);
   assert.deepEqual(tt.accounts, [
-    { username: "dailymind", brand_name: "Clipper Indo", connected: true },
+    { username: "dailymind", brand_name: "Clipper Indo", connected: true, followers: null, views: 0, engagement: 0, posts: 0 },
   ]);
   assert.ok(
     !body.summary.insights.some((i) => i.includes("Hubungkan ulang TikTok")),
@@ -102,7 +102,7 @@ test("TikTok token benar-benar ditolak: connected false + warning", async () => 
   const tt = body.summary.byPlatform.TikTok;
   assert.equal(tt.connected, false);
   assert.deepEqual(tt.accounts, [
-    { username: "dailymind", brand_name: "Clipper Indo", connected: false },
+    { username: "dailymind", brand_name: "Clipper Indo", connected: false, followers: null, views: 0, engagement: 0, posts: 0 },
   ]);
   assert.ok(body.summary.insights.some((i) => i.includes("token invalid")));
 });

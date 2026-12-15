@@ -65,6 +65,24 @@
             renderAnalyticsDashboard();
         }
 
+        /* SEMUA koneksi platform ini dalam cakupan brand aktif.
+         * Mode Semua Brand = semua akun terhubung, bukan satu. */
+        function anConnectionsFor(platform) {
+            let conns = (state.connections || []).filter(c => String(c.platform) === platform);
+            if (state.activeBrand && state.activeBrand !== 'ALL') {
+                conns = conns.filter(c => String(c.brand_name) === String(state.activeBrand));
+            }
+            /* Status terbaik per akun: buang duplikat disconnected
+             * bila akun yang sama punya row Connected. */
+            const best = {};
+            conns.forEach(c => {
+                const key = String(c.username || c.conn_id || '').toLowerCase();
+                const cur = best[key];
+                if (!cur || (anConnIsConnected(c) && !anConnIsConnected(cur))) best[key] = c;
+            });
+            return Object.values(best);
+        }
+
         function anConnectionFor(platform) {
             const conns = (state.connections || []).filter(c => String(c.platform) === platform);
             const best = list => list.find(c => String(c.status || '').toLowerCase() === 'connected') || list[0] || null;
@@ -114,12 +132,21 @@
             const rows = anSheetRows(state.accountMetrics, platform).filter(r => anNum(r.followers) > 0 || r.followers === 0);
             const dateField = anDateFieldOf(rows);
             if (!dateField || rows.length === 0) return { series: [], dateField: dateField };
-            const byDate = {};
+            /* Jumlah SEMUA akun per tanggal (mode Semua Brand):
+             * snapshot terbesar per akun per hari, lalu dijumlahkan
+             * antar-akun — bukan maks global yang menyisakan 1 akun. */
+            const perAccountDay = {};
             rows.forEach(r => {
                 const raw = String(r[dateField]);
-                const key = raw.slice(0, 10); /* YYYY-MM-DD dari ISO/tanggal Sheet */
-                const v = anNum(r.followers);
-                byDate[key] = Math.max(byDate[key] || 0, v); /* snapshot terakhir per hari menang */
+                const day = raw.slice(0, 10);
+                const acc = String(r.username || r.account_name || r.brand_name || '');
+                const key = day + '|' + acc;
+                perAccountDay[key] = Math.max(perAccountDay[key] || 0, anNum(r.followers));
+            });
+            const byDate = {};
+            Object.keys(perAccountDay).forEach(key => {
+                const day = key.slice(0, 10);
+                byDate[day] = (byDate[day] || 0) + perAccountDay[key];
             });
             const series = Object.keys(byDate).sort().map(k => ({ label: k, followers: byDate[k] }));
             return { series: series.slice(-14), dateField: dateField };
@@ -163,7 +190,7 @@
                 const comments = match && match.comments !== null ? match.comments : null;
                 const engagement = anNum(r.engagement);
                 return {
-                    title: r.title || '',
+                    title: (r.username ? '@' + String(r.username).replace(/^@/, '') + ' · ' : '') + (r.title || ''),
                     views: anNum(r.views),
                     likes: likes,
                     comments: comments,
@@ -298,6 +325,7 @@
                 pContainer.innerHTML = '';
                 ['YouTube', 'Instagram', 'TikTok', 'Threads'].forEach(p => {
                     const info = s.byPlatform[p] || {};
+                    const accCount = (info.accounts && info.accounts.length) || anConnectionsFor(p).length;
                     const connOk = anConnIsConnected(anConnectionFor(p));
                     const live = info.connected || connOk;
                     /* Metrik yang scope-nya belum disetujui tampil "—",
@@ -308,7 +336,7 @@
                     pContainer.innerHTML += `
                         <div class="apple-card p-5 space-y-2">
                             <div class="flex justify-between items-center">
-                                <span class="font-extrabold text-sm text-gray-900">${p}</span>
+                                <span class="font-extrabold text-sm text-gray-900">${p}${accCount > 1 ? ` <span class="text-[10px] font-bold text-gray-400">${accCount} akun · total</span>` : ''}</span>
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${live ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">
                                     ${info.connected ? 'API Live' : connOk ? 'Terhubung' : 'Offline'}
                                 </span>
@@ -336,7 +364,7 @@
             if (tbody) {
                 tbody.innerHTML = (s.topPosts || []).length === 0
                     ? `<tr><td colspan="6" class="p-6 text-center text-gray-400">Belum ada data performa konten dari API.</td></tr>`
-                    : s.topPosts.map(row => `
+                    : s.topPosts.slice(0, 10).map(row => `
                         <tr class="hover:bg-gray-50">
                             <td class="p-4 font-bold">${esc(row.platform)}</td>
                             <td class="p-4 font-medium text-gray-900 max-w-xs truncate">${esc(row.title)}</td>
@@ -386,14 +414,21 @@
          * ===================================================================== */
         function renderPlatformDetail(platform, s) {
             const info = (s.byPlatform && s.byPlatform[platform]) || { followers: 0, views: 0, engagement: 0, retention: 0, posts: 0, connected: false };
+            const conns = anConnectionsFor(platform);
             const conn = anConnectionFor(platform);
             const username = conn ? (conn.username || conn.account_name || '') : '';
+            const accounts = (info.accounts && info.accounts.length)
+                ? info.accounts
+                : conns.map(c => ({ username: c.username, brand_name: c.brand_name, connected: anConnIsConnected(c), followers: null, views: 0, engagement: 0, posts: 0 }));
+            const multi = accounts.length > 1;
 
             const titleEl = document.getElementById('an-detail-title');
             if (titleEl) titleEl.innerText = platform;
             const accEl = document.getElementById('an-detail-account');
             if (accEl) {
-                accEl.innerText = conn
+                accEl.innerText = multi
+                    ? accounts.length + ' akun terhubung' + (state.activeBrand === 'ALL' || !state.activeBrand ? ' · Semua Brand' : ' · ' + state.activeBrand) + ' — angka di bawah total semua akun'
+                    : conn
                     ? (username ? '@' + username.replace(/^@/, '') + ' · ' : '') + (conn.brand_name || '')
                     : 'Akun belum terhubung';
             }
@@ -423,10 +458,11 @@
              * disetujui tampil "—" + catatan di atas, bukan 0. */
             const follNA = info.followersAvailable === false;
             const viewsNA = info.viewsAvailable === false;
+            const tot = multi ? 'Total ' : '';
             const kpis = [
-                { label: 'Followers', value: follNA ? '—' : anFmt(info.followers), cls: '' },
-                { label: 'Views / Reach', value: viewsNA ? '—' : anFmt(info.views), cls: 'text-blue-600' },
-                { label: 'Interaksi', value: viewsNA ? '—' : anFmt(info.engagement), cls: 'text-purple-600' },
+                { label: tot + 'Followers', value: follNA ? '—' : anFmt(info.followers), cls: '' },
+                { label: tot + 'Views / Reach', value: viewsNA ? '—' : anFmt(info.views), cls: 'text-blue-600' },
+                { label: tot + 'Interaksi', value: viewsNA ? '—' : anFmt(info.engagement), cls: 'text-purple-600' },
                 { label: 'Engagement Rate', value: viewsNA ? '—' : anPct(info.engagement, info.views) + '%', cls: 'text-green-600' },
                 { label: 'Est. Retensi', value: info.retention ? info.retention + '%' : '-', cls: 'text-indigo-600' },
                 { label: 'Konten terhitung', value: viewsNA ? '—' : anFmt(info.posts), cls: '' }
@@ -439,6 +475,28 @@
                         <h3 class="text-2xl md:text-3xl font-extrabold mt-2 ${esc(k.cls)}">${esc(k.value)}</h3>
                     </div>
                 `).join('');
+            }
+
+            /* (1b) Daftar semua akun + metrik per akun. */
+            const accListEl = document.getElementById('an-detail-accounts');
+            if (accListEl) {
+                accListEl.innerHTML = accounts.length === 0 ? '' : `
+                    <h4 class="font-bold text-base text-gray-900 mb-3">Akun Terhubung (${accounts.length})</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    ${accounts.map(a => `
+                        <div class="apple-card p-4 space-y-2">
+                            <div class="flex justify-between items-center gap-2">
+                                <span class="font-extrabold text-sm text-gray-900 truncate">@${esc(String(a.username || '').replace(/^@/, ''))}</span>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${a.connected ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">${a.connected ? 'Terhubung' : 'Offline'}</span>
+                            </div>
+                            <p class="text-[11px] text-gray-400">${esc(a.brand_name || '')}</p>
+                            <div class="grid grid-cols-3 gap-2 text-xs pt-1">
+                                <div><span class="text-gray-400 block text-[10px]">Followers</span><strong>${a.followers === null || a.followers === undefined ? '—' : esc(anFmt(a.followers))}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Views</span><strong>${viewsNA ? '—' : esc(anFmt(a.views))}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Interaksi</span><strong>${viewsNA ? '—' : esc(anFmt(a.engagement))}</strong></div>
+                            </div>
+                        </div>`).join('')}
+                    </div>`;
             }
 
             /* (2) Pertumbuhan followers — grafik batang div/CSS dari

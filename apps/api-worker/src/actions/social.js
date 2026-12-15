@@ -592,10 +592,10 @@ async function modeAnalytics(ctx, allConns) {
     retentionIsEstimate: true,
     avgRetentionScoreEstimated: true,
     byPlatform: {
-      YouTube: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
-      Instagram: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
+      YouTube: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false, accounts: [] },
+      Instagram: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false, accounts: [] },
       TikTok: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false, followersAvailable: false, viewsAvailable: false, metricsNote: "", accounts: [] },
-      Threads: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false },
+      Threads: { followers: 0, views: 0, engagement: 0, retention: 0, retentionEstimated: true, posts: 0, connected: false, accounts: [] },
     },
     topPosts: [],
     insights: [],
@@ -605,6 +605,21 @@ async function modeAnalytics(ctx, allConns) {
   const apiNotes = [];
 
   const analyticsTasks = allConns.map(async (conn) => {
+    /* Satu entri per akun terhubung di byPlatform[p].accounts —
+     * mode Semua Brand menampilkan SEMUA akun, bukan koneksi
+     * pertama saja; angka byPlatform adalah agregatnya. */
+    const acct = summary.byPlatform[conn.platform]
+      ? {
+          username: conn.username,
+          brand_name: conn.brand_name,
+          connected: false,
+          followers: null,
+          views: 0,
+          engagement: 0,
+          posts: 0,
+        }
+      : null;
+    if (acct) summary.byPlatform[conn.platform].accounts.push(acct);
     if (!conn.access_token) return;
     const token = await ensureFreshToken(ctx, conn);
     const p = conn.platform;
@@ -632,6 +647,7 @@ async function modeAnalytics(ctx, allConns) {
           return;
         }
         summary.byPlatform.YouTube.connected = true;
+        if (acct) acct.connected = true;
         const subs = parseInt(
           (channelItem.statistics && channelItem.statistics.subscriberCount) || 0
         );
@@ -639,6 +655,7 @@ async function modeAnalytics(ctx, allConns) {
           (channelItem.statistics && channelItem.statistics.viewCount) || 0
         );
         followers = subs;
+        if (acct) acct.followers = subs;
         accountTotalViews = chTotalViews;
         summary.totalFollowers += subs;
         summary.byPlatform.YouTube.followers += subs;
@@ -678,12 +695,14 @@ async function modeAnalytics(ctx, allConns) {
             summary.totalLikes += likes;
             summary.totalComments += comments;
             summary.byPlatform.YouTube.views += views;
+            if (acct) { acct.views += views; acct.engagement += eng; acct.posts += 1; }
             summary.byPlatform.YouTube.engagement += eng;
             summary.byPlatform.YouTube.posts += 1;
             summary.byPlatform.YouTube.retention = estRetention;
             summary.topPosts.push({
               platform: "YouTube",
               brand: conn.brand_name,
+              username: conn.username,
               title: (v.snippet && v.snippet.title) || "YouTube Video",
               views,
               engagement: eng,
@@ -704,6 +723,7 @@ async function modeAnalytics(ctx, allConns) {
         } else if (chTotalViews > 0) {
           summary.totalViews += chTotalViews;
           summary.byPlatform.YouTube.views += chTotalViews;
+          if (acct) acct.views += chTotalViews;
         }
       }
 
@@ -744,8 +764,10 @@ async function modeAnalytics(ctx, allConns) {
           return;
         }
         summary.byPlatform.Instagram.connected = true;
+        if (acct) acct.connected = true;
         const foll = parseInt(profJson.followers_count || 0);
         followers = foll;
+        if (acct) acct.followers = foll;
         summary.totalFollowers += foll;
         summary.byPlatform.Instagram.followers += foll;
 
@@ -789,12 +811,14 @@ async function modeAnalytics(ctx, allConns) {
           summary.totalLikes += likes;
           summary.totalComments += comments;
           summary.byPlatform.Instagram.views += reach;
+          if (acct) { acct.views += reach; acct.engagement += eng; acct.posts += 1; }
           summary.byPlatform.Instagram.engagement += eng;
           summary.byPlatform.Instagram.posts += 1;
           summary.byPlatform.Instagram.retention = estRetention;
           summary.topPosts.push({
             platform: "Instagram",
             brand: conn.brand_name,
+            username: conn.username,
             title: (m.caption || "Instagram Post").slice(0, 55),
             views: reach,
             engagement: eng,
@@ -819,11 +843,7 @@ async function modeAnalytics(ctx, allConns) {
       if (p === "TikTok") {
         const tt = summary.byPlatform.TikTok;
         const markAccount = (connected) => {
-          tt.accounts.push({
-            username: conn.username,
-            brand_name: conn.brand_name,
-            connected,
-          });
+          if (acct) acct.connected = connected;
           if (connected) tt.connected = true;
         };
         const scopeNote =
@@ -861,6 +881,7 @@ async function modeAnalytics(ctx, allConns) {
         if (statsOk && userData.follower_count !== undefined) {
           const foll = parseInt(userData.follower_count || 0);
           followers = foll;
+          if (acct) acct.followers = foll;
           summary.totalFollowers += foll;
           tt.followers += foll;
           tt.followersAvailable = true;
@@ -906,12 +927,14 @@ async function modeAnalytics(ctx, allConns) {
             summary.totalComments += comments;
             summary.totalShares += shares;
             tt.views += views;
+            if (acct) { acct.views += views; acct.engagement += eng; acct.posts += 1; }
             tt.engagement += eng;
             tt.posts += 1;
             tt.retention = estRetention;
             summary.topPosts.push({
               platform: "TikTok",
               brand: conn.brand_name,
+              username: conn.username,
               title: v.title || "TikTok Video",
               views,
               engagement: eng,
@@ -948,6 +971,7 @@ async function modeAnalytics(ctx, allConns) {
           return;
         }
         summary.byPlatform.Threads.connected = true;
+        if (acct) acct.connected = true;
         for (const m of thJson.data || []) {
           const val = parseInt(
             (m.total_value && m.total_value.value) ||
@@ -956,21 +980,26 @@ async function modeAnalytics(ctx, allConns) {
           );
           if (m.name === "followers_count") {
             followers = val;
+            if (acct) acct.followers = val;
             summary.totalFollowers += val;
             summary.byPlatform.Threads.followers += val;
           } else if (m.name === "views") {
             accountTotalViews = val;
+            if (acct) acct.views += val;
             summary.totalViews += val;
             summary.byPlatform.Threads.views += val;
           } else if (m.name === "likes") {
             summary.totalLikes += val;
             summary.byPlatform.Threads.engagement += val;
+            if (acct) acct.engagement += val;
           } else if (m.name === "replies") {
             summary.totalComments += val;
             summary.byPlatform.Threads.engagement += val;
+            if (acct) acct.engagement += val;
           } else if (m.name === "reposts") {
             summary.totalShares += val;
             summary.byPlatform.Threads.engagement += val;
+            if (acct) acct.engagement += val;
           }
         }
 
@@ -1028,9 +1057,11 @@ async function modeAnalytics(ctx, allConns) {
               const shares = (vals.reposts || 0) + (vals.quotes || 0);
               const eng = likes + comments + shares;
               summary.byPlatform.Threads.posts += 1;
+              if (acct) acct.posts += 1;
               summary.topPosts.push({
                 platform: "Threads",
                 brand: conn.brand_name,
+              username: conn.username,
                 title: (post.text || "Threads Post").slice(0, 55),
                 views,
                 engagement: eng,
@@ -1081,6 +1112,11 @@ async function modeAnalytics(ctx, allConns) {
   });
 
   await Promise.all(analyticsTasks);
+  for (const info of Object.values(summary.byPlatform)) {
+    (info.accounts || []).sort((a, b) =>
+      `${a.brand_name}|${a.username}`.localeCompare(`${b.brand_name}|${b.username}`)
+    );
+  }
 
   const totalEng = summary.totalLikes + summary.totalComments + summary.totalShares;
   summary.avgEngagementRate =
@@ -1094,7 +1130,7 @@ async function modeAnalytics(ctx, allConns) {
     ? Math.round(retValues.reduce((a, b) => a + b, 0) / retValues.length)
     : 0;
   summary.topPosts.sort((a, b) => b.views - a.views);
-  summary.topPosts = summary.topPosts.slice(0, 10);
+  summary.topPosts = summary.topPosts.slice(0, 40);
 
   for (const w of apiWarnings) summary.insights.push(`⚠️ ${w}`);
   for (const n of [...new Set(apiNotes)]) summary.insights.push(`ℹ️ ${n}`);
