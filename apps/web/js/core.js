@@ -183,13 +183,13 @@
                 const banner = document.getElementById('oauth-banner');
                 document.getElementById('oauth-banner-text').innerText = `✓ Akun ${params.get('oauth_success')} berhasil terhubung via OAuth 2.0!`;
                 banner.classList.remove('hidden');
-                window.history.replaceState({}, document.title, "/");
+                window.history.replaceState({}, document.title, "/dashboard");
             } else if (params.get('oauth_error')) {
                 const banner = document.getElementById('oauth-banner');
                 banner.className = "bg-red-600 text-white text-xs font-bold px-6 py-2.5 flex justify-between items-center";
                 document.getElementById('oauth-banner-text').innerText = `Info OAuth: ${params.get('oauth_error')}`;
                 banner.classList.remove('hidden');
-                window.history.replaceState({}, document.title, "/");
+                window.history.replaceState({}, document.title, "/dashboard");
             }
             /* LOGIN (Fase 3 migrasi): tautan undangan/reset kata sandi
              * Supabase Auth ditangani dulu (form atur kata sandi baru).

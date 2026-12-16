@@ -135,7 +135,7 @@ function redirect(location) {
 }
 
 function redirectError(base, message) {
-  return redirect(`${base}/?oauth_error=${encodeURIComponent(message)}`);
+  return redirect(`${base}/dashboard?oauth_error=${encodeURIComponent(message)}`);
 }
 
 /**
@@ -745,7 +745,7 @@ export async function oauthHttp(ctx, request) {
         expires_at: exchanged.expires_at,
       });
       if (!saved.success) throw new Error(saved.error || "Gagal_menyimpan_koneksi_OAuth");
-      return redirect(`${base}/?oauth_success=${encodeURIComponent(p)}`);
+      return redirect(`${base}/dashboard?oauth_success=${encodeURIComponent(p)}`);
     } catch (err) {
       console.error("OAuth callback error:", err && err.message);
       return redirectError(base, (err && err.message) || "OAuth_gagal");
