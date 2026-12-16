@@ -144,6 +144,22 @@ export default {
         return jsonResponse(fail(err && err.message ? err.message : err), 500);
       }
     }
+    // Root publik: homepage resmi untuk pengunjung belum login (syarat
+    // review TikTok/Meta: Website URL harus homepage, bukan login).
+    // Pengguna yang sudah login (cookie penanda cpz_auth dari auth.js)
+    // dan callback OAuth (?oauth_success/?oauth_error) tetap masuk
+    // dashboard seperti biasa.
+    if (path === "/" && env.ASSETS && typeof env.ASSETS.fetch === "function") {
+      const cookie = request.headers.get("cookie") || "";
+      const loggedIn = /(?:^|;\s*)cpz_auth=1(?:;|$)/.test(cookie);
+      const oauthReturn =
+        url.searchParams.has("oauth_success") ||
+        url.searchParams.has("oauth_error");
+      const target = new URL(request.url);
+      target.pathname = loggedIn || oauthReturn ? "/index.html" : "/home.html";
+      target.search = oauthReturn ? url.search : "";
+      return env.ASSETS.fetch(new Request(target, request));
+    }
     // Selain rute API: sajikan frontend statis (apps/web) dari binding
     // ASSETS bila ada, supaya satu Worker melayani dashboard + API.
     if (env.ASSETS && typeof env.ASSETS.fetch === "function") {

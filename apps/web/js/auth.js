@@ -29,10 +29,14 @@ function getAuthSession() {
 
 function saveAuthSession(session) {
     try { localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session)); } catch (e) {}
+    /* Cookie penanda (bukan token): Worker memakai ini untuk menyajikan
+     * dashboard di root bagi pengguna login, homepage bagi tamu. */
+    try { document.cookie = 'cpz_auth=1; path=/; max-age=2592000; SameSite=Lax'; } catch (e) {}
 }
 
 function clearAuthSession() {
     try { localStorage.removeItem(AUTH_SESSION_KEY); } catch (e) {}
+    try { document.cookie = 'cpz_auth=; path=/; max-age=0; SameSite=Lax'; } catch (e) {}
     /* Sisa sesi lama (GAS) tidak berlaku lagi; bersihkan supaya tidak
      * membingungkan flash-fix / gate. */
     try { sessionStorage.removeItem('contentplan_session'); } catch (e) {}
@@ -186,6 +190,7 @@ function showLogin(noticeText) {
 }
 
 function showApp(username) {
+    try { document.cookie = 'cpz_auth=1; path=/; max-age=2592000; SameSite=Lax'; } catch (e) {}
     document.getElementById('view-loading').classList.add('hidden');
     document.getElementById('view-login').classList.add('hidden');
     const setPw = document.getElementById('view-set-password');
