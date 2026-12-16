@@ -25,3 +25,12 @@ test('dashboard.html memuat form login dan aplikasi', () => {
   assert.match(html, /id="login-form"/);
   assert.match(html, /id="sidebar"/);
 });
+
+test('homepage adalah landing page dengan screenshot fitur', () => {
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  for (const img of ['calendar', 'composer', 'analytics', 'automation', 'aiassistant']) {
+    assert.match(html, new RegExp('/img/landing/' + img + '\\.webp'));
+    assert.ok(fs.existsSync(path.join(web, 'img', 'landing', img + '.webp')), img + '.webp ada');
+  }
+  assert.match(html, /sample data/);
+});
