@@ -13,7 +13,7 @@ a:hover { text-decoration:underline; }
 .brand { display:flex; align-items:center; gap:8px; color:#111827; font-size:20px; font-weight:800; letter-spacing:-.02em; }
 .brand:hover { text-decoration:none; }
 .brand .mark { width:28px; height:28px; border-radius:8px; background:#111827; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:14px; }
-.brand .dot { color:#2563EB; }
+.brand .dot { color:#2563EB; margin-left:-8px; }
 .pub-nav { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; }
 .pub-nav a { color:#4B5563; padding:8px 12px; border-radius:11px; }
 .pub-nav a:hover { background:#F3F4F6; color:#111827; text-decoration:none; }
