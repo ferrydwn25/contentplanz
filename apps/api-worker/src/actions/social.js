@@ -932,7 +932,7 @@ async function modeAnalytics(ctx, allConns) {
           if (connected) tt.connected = true;
         };
         const scopeNote =
-          "Data followers/views TikTok tidak tersedia: scope user.info.stats & video.list belum disetujui audit (yang disetujui hanya user.info.basic, video.publish, video.upload). Akun tetap terhubung untuk publish.";
+          "Data followers/views TikTok belum tersedia dari token lama: scope user.info.stats & video.list sudah disetujui, tetapi akun perlu dihubungkan ulang agar token membawa scope baru. Akun tetap terhubung untuk publish.";
         const ttUserInfo = async (fields) => {
           const r = await fetchWithTimeout(
             `https://open.tiktokapis.com/v2/user/info/?fields=${fields}`,
@@ -941,9 +941,9 @@ async function modeAnalytics(ctx, allConns) {
           return r.json().catch(() => ({}));
         };
 
-        // Coba field stats dulu (token lama/sandbox mungkin punya
-        // scope-nya); bila ditolak, verifikasi token dengan field
-        // basic yang memang disetujui audit.
+        // Coba field stats dulu (token hasil reconnect membawa scope
+        // user.info.stats); bila ditolak, verifikasi token dengan
+        // field basic agar token lama tidak disalahartikan mati.
         let uJson = await ttUserInfo(
           "open_id,display_name,follower_count,likes_count,video_count"
         );
@@ -976,7 +976,7 @@ async function modeAnalytics(ctx, allConns) {
           apiNotes.push(`TikTok (${conn.username}): ${scopeNote}`);
         }
 
-        // video.list butuh scope video.list (tidak disetujui audit):
+        // video.list butuh scope video.list pada token hasil reconnect:
         // kegagalannya bukan offline, views saja yang tidak tersedia.
         const vRes = lean && !statsOk
           ? null
@@ -993,7 +993,7 @@ async function modeAnalytics(ctx, allConns) {
         );
         const vJson = vRes
           ? await vRes.json().catch(() => ({}))
-          : { error: { code: "scope_not_approved", message: "video.list scope belum disetujui" } };
+          : { error: { code: "scope_not_approved", message: "video.list scope belum ada di token lama" } };
         if (vJson.error && vJson.error.code !== "ok") {
           if (!tt.metricsNote) tt.metricsNote = scopeNote;
           if (statsOk) {

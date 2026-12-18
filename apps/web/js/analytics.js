@@ -97,8 +97,8 @@
 
         /* Koneksi berstatus Connected = akun terhubung, titik. Status
          * analitik tidak boleh "Offline token kedaluwarsa" hanya karena
-         * metriknya tidak bisa ditarik (mis. scope TikTok user.info.stats
-         * & video.list belum disetujui audit) — itu soal ketersediaan
+         * metriknya tidak bisa ditarik (mis. token TikTok lama belum
+         * membawa scope user.info.stats & video.list) — itu soal ketersediaan
          * data, bukan soal token. */
         function anConnIsConnected(conn) {
             return !!conn && String(conn.status || '').toLowerCase() === 'connected';

@@ -206,6 +206,17 @@ test("buildConnectUrl: Threads scope insights, IG scope klasik, env kosong gagal
   assert.match(ig, /instagram_content_publish/);
   assert.match(ig, /redirect_uri=https%3A%2F%2Fcontentplanz\.cv%2F&/);
 
+  const tiktok = buildConnectUrl(
+    { TIKTOK_CLIENT_KEY: "ttkey" },
+    "TikTok",
+    "Clipper Indo",
+    base
+  );
+  assert.match(
+    tiktok,
+    /scope=user\.info\.basic,user\.info\.profile,user\.info\.stats,video\.list,video\.publish,video\.upload&/
+  );
+
   assert.throws(
     () => buildConnectUrl({}, "YouTube", "Babol", base),
     /GOOGLE_CLIENT_ID_belum_diset/

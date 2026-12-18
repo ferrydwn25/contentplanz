@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { socialSyncHttp } from "../src/actions/social.js";
 
-/* Scope audit TikTok Live hanya user.info.basic/video.publish/
- * video.upload. user.info.stats & video.list ditolak TikTok, tapi itu
- * BUKAN token mati: analitik harus tetap connected dengan metrik
- * ditandai tidak tersedia, bukan Offline/"hubungkan ulang". */
+/* Scope TikTok yang disetujui: user.info.basic/profile/stats,
+ * video.list, video.publish, video.upload. Token lama hasil connect
+ * sebelum persetujuan belum membawa stats/video.list, tapi itu BUKAN
+ * token mati: analitik tetap connected, metrik ditandai tidak
+ * tersedia, dan catatan jujur meminta reconnect. Token baru harus
+ * benar-benar menarik followers + views video.list. */
 
 function ctxWithTikTok() {
   const conn = {
@@ -85,9 +87,10 @@ test("TikTok scope stats ditolak: tetap connected, metrik tidak tersedia", async
   assert.deepEqual(tt.accounts, [
     { username: "dailymind", brand_name: "Clipper Indo", connected: true, followers: null, views: 0, engagement: 0, posts: 0 },
   ]);
+  assert.match(tt.metricsNote, /dihubungkan ulang/);
   assert.ok(
-    !body.summary.insights.some((i) => i.includes("Hubungkan ulang TikTok")),
-    "tidak boleh menyuruh reconnect karena scope"
+    body.summary.insights.some((i) => i.includes("dihubungkan ulang")),
+    "fallback token lama harus jujur meminta reconnect"
   );
 });
 
@@ -105,4 +108,62 @@ test("TikTok token benar-benar ditolak: connected false + warning", async () => 
     { username: "dailymind", brand_name: "Clipper Indo", connected: false, followers: null, views: 0, engagement: 0, posts: 0 },
   ]);
   assert.ok(body.summary.insights.some((i) => i.includes("token invalid")));
+});
+
+test("TikTok token baru: stats + video.list ditarik ke analitik", async () => {
+  const body = await analyticsWithFetch(async (url) => {
+    const u = String(url);
+    if (u.includes("/v2/user/info/") && u.includes("follower_count"))
+      return jsonRes({
+        data: {
+          user: {
+            open_id: "open1",
+            display_name: "dailymind",
+            follower_count: 1234,
+            likes_count: 5678,
+            video_count: 9,
+          },
+        },
+        error: { code: "ok" },
+      });
+    if (u.includes("/v2/video/list/"))
+      return jsonRes({
+        data: {
+          videos: [
+            {
+              id: "v1",
+              title: "Video satu",
+              create_time: 1766000000,
+              view_count: 1000,
+              like_count: 50,
+              comment_count: 5,
+              share_count: 2,
+            },
+            {
+              id: "v2",
+              title: "Video dua",
+              create_time: 1766100000,
+              view_count: 500,
+              like_count: 20,
+              comment_count: 3,
+              share_count: 1,
+            },
+          ],
+        },
+        error: { code: "ok" },
+      });
+    throw new Error("fetch tak terduga: " + u);
+  });
+  const tt = body.summary.byPlatform.TikTok;
+  assert.equal(tt.connected, true);
+  assert.equal(tt.followersAvailable, true);
+  assert.equal(tt.viewsAvailable, true);
+  assert.equal(tt.followers, 1234);
+  assert.equal(tt.views, 1500);
+  assert.equal(tt.engagement, 81);
+  assert.equal(tt.posts, 2);
+  assert.equal(tt.metricsNote, "");
+  assert.deepEqual(tt.accounts, [
+    { username: "dailymind", brand_name: "Clipper Indo", connected: true, followers: 1234, views: 1500, engagement: 81, posts: 2 },
+  ]);
 });

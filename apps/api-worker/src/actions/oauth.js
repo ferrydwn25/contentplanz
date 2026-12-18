@@ -59,7 +59,7 @@ const STATE_TTL_MS = 15 * 60 * 1000;
 const THREADS_SCOPE =
   "threads_basic,threads_content_publish,threads_manage_replies,threads_manage_insights";
 const TIKTOK_SCOPE =
-  "user.info.basic,video.publish,video.upload";
+  "user.info.basic,user.info.profile,user.info.stats,video.list,video.publish,video.upload";
 const YOUTUBE_SCOPE =
   "https://www.googleapis.com/auth/youtube.upload " +
   "https://www.googleapis.com/auth/youtube.force-ssl " +
@@ -637,7 +637,7 @@ async function exchangeTikTok(env, code, redirectUri) {
     throw new Error("Gagal_tukar_token_TikTok_tanpa_access_token");
   }
 
-  // Field username butuh scope user.info.profile yang tidak diminta;
+  // Field username butuh scope user.info.profile (disetujui 18 Des 2026);
   // bila ditolak, ulangi hanya field basic (perbaikan 2 Des 2026) —
   // username tersimpan = display_name asli dari API.
   const ttIsOk = (res, body) =>

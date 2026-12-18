@@ -12,8 +12,9 @@
  *   komentar bisa. DM Threads tidak ada API -> komentar->DM tidak.
  * - Instagram: instagram_manage_comments + instagram_manage_messages
  *   ada di OAuth klasik; balas komentar + private reply (DM) bisa.
- * - TikTok: scope hanya user.info.basic/video.publish/video.upload,
- *   tidak ada scope komentar -> aturan TikTok ditolak tegas.
+ * - TikTok: scope user.info.basic/profile/stats, video.list,
+ *   video.publish, video.upload; tidak ada scope komentar ->
+ *   aturan TikTok ditolak tegas.
  *
  * Keamanan: default tidak ada aturan aktif. Engine hanya jalan dari
  * cron per jam yang sudah ada (dispatcher) atau action manual, satu
@@ -27,7 +28,7 @@ import { getConnection, listConnections, readToken } from "../lib/tokens.js";
 export const AUTOMATION_PLATFORMS = {
   Threads: { commentReply: true, commentDm: false, note: "Balas komentar bisa (threads_manage_replies). DM Threads tidak ada API resmi." },
   Instagram: { commentReply: true, commentDm: true, note: "Balas komentar + DM private reply bisa (instagram_manage_comments/messages)." },
-  TikTok: { commentReply: false, commentDm: false, note: "TikTok tidak bisa otomasi komentar: scope app hanya user.info.basic, video.publish, video.upload." },
+  TikTok: { commentReply: false, commentDm: false, note: "TikTok tidak bisa otomasi komentar: tidak ada scope komentar resmi untuk app ini." },
 };
 
 const MAX_REPLIES_PER_RULE_RUN = 10;
