@@ -26,6 +26,7 @@ import { apifyHttp, socialSyncHttp } from "./actions/social.js";
 import { runDispatcher } from "./publish/dispatcher.js";
 import { mcpHttp } from "./actions/mcp.js";
 import { runCommentAutomations } from "./actions/automation.js";
+import { driveUploadChunk } from "./actions/drive-upload.js";
 
 async function readJson(request) {
   try {
@@ -78,6 +79,22 @@ export default {
     }
     if (path === "/api" || path === "/api/gas-proxy") {
       return handleAction(env, request, executionCtx);
+    }
+    if (path === "/api/drive-upload-chunk") {
+      // Body chunk biner stream: jangan dibaca sebagai JSON.
+      const ctx = await buildContext(env, request, {});
+      ctx.executionCtx = executionCtx;
+      if (ctx.authType === "none") {
+        return jsonResponse(fail("Unauthorized: login diperlukan."), 401);
+      }
+      try {
+        return await driveUploadChunk(ctx, request);
+      } catch (err) {
+        return jsonResponse(
+          fail(err && err.message ? err.message : err),
+          500
+        );
+      }
     }
     if (path === "/api/publish") {
       return handleUserEndpoint(env, request, executionCtx, publishNow);

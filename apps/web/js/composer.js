@@ -969,9 +969,15 @@
          * byte terakhir yang sudah tersimpan. Status lain = throw
          * dengan status HTTP + badan respons persis. */
         async function putDriveChunk(uploadUrl, file, start, end) {
-            const res = await fetch(uploadUrl, {
+            /* Chunk lewat proxy Worker same-origin (21 Des 2026):
+             * PUT langsung browser -> googleapis.com putus tanpa
+             * error terbaca karena sesi dibuka GAS tanpa Origin
+             * (respons tanpa CORS). Worker meneruskan stream ke
+             * session URI dan mengembalikan status/Range apa adanya. */
+            await ensureFreshSession();
+            const res = await fetch(apiUrl('/drive-upload-chunk?uploadUrl=' + encodeURIComponent(uploadUrl)), {
                 method: 'PUT',
-                headers: { 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size },
+                headers: authHeaders({ 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size }),
                 body: file.slice(start, end)
             });
             if (res.status === 200 || res.status === 201) {
@@ -1034,7 +1040,21 @@
             let offset = 0;
             while (offset < file.size) {
                 const end = Math.min(offset + DRIVE_UPLOAD_CHUNK_BYTES, file.size);
-                const step = await putDriveChunk(init.uploadUrl, file, offset, end);
+                /* Retry chunk maks 3x hanya gagal jaringan/5xx,
+                 * supaya sesi tidak hilang diam-diam di tengah. */
+                let step = null;
+                let lastErr = null;
+                for (let attempt = 0; attempt < 3 && !step; attempt++) {
+                    try {
+                        step = await putDriveChunk(init.uploadUrl, file, offset, end);
+                    } catch (e) {
+                        lastErr = e;
+                        const msg = String(e && e.message ? e.message : e);
+                        if (!/Failed to fetch|NetworkError|network|HTTP 5\d\d/i.test(msg)) throw e;
+                        if (attempt < 2) await new Promise(r => setTimeout(r, 2000));
+                    }
+                }
+                if (!step) throw lastErr || new Error('Chunk gagal terkirim.');
                 offset = step.nextOffset;
                 if (step.done && step.fileId) fileId = step.fileId;
                 setUploadProgressText('Mengunggah ke Google Drive... ' + Math.round(offset / file.size * 100) + '%');
@@ -1044,6 +1064,7 @@
                 fileId: fileId,
                 fileName: file.name,
                 mimeType: file.type,
+                fileSize: file.size,
                 brandName: brandName
             });
             if (!fin.success) throw new Error(fin.error || 'finalize_drive_upload gagal tanpa pesan error.');
