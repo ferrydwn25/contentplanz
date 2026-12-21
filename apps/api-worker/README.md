@@ -170,8 +170,8 @@ tabel `oauth_tokens` tanpa nilai token lewat chat/log/file/respons:
    badge koneksi hijau di staging, baru DNS + cron dialihkan dan
    GAS/Vercel dimatikan setelah masa soak.
 
-Opsional: `SUPABASE_STORAGE_BUCKET` (upload_asset ke Storage; bucket
-diasumsikan public), `TIKTOK_PRIVACY_LEVEL` (default SELF_ONLY sampai
+`SUPABASE_STORAGE_BUCKET=contentplanz-assets` (upload_asset ke Storage;
+bucket private, file_url berupa signed URL), `TIKTOK_PRIVACY_LEVEL` (default SELF_ONLY sampai
 app diaudit), `YT_PUBLISH_BUDGET_MS`.
 
 Redirect URI yang wajib didaftarkan ulang di portal platform saat
@@ -191,8 +191,8 @@ Instagram `<PUBLIC_BASE_URL>/` (root).
   slot kosong berikutnya, `false` (tombol manual) = tidak
   menjadwalkan. Keputusan Fase 6; membaliknya membuat label tombol
   berlawanan dengan perilaku. Dibuktikan tes unit.
-- Upload aset kecil (<=3 MB, base64 `upload_asset`) masih butuh
-  `SUPABASE_STORAGE_BUCKET`; file >3 MB memakai resumable Drive
+- Upload aset kecil (<=3 MB, base64 `upload_asset`) memakai bucket
+  private `contentplanz-assets`; file >3 MB memakai resumable Drive
   (cap 5 GB) lewat jembatan GAS.
 - Frontend belum diuji terhadap null/boolean asli Postgres (pengganti
   `''`/`'TRUE'` Sheets) dan JWT Supabase Auth.

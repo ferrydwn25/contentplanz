@@ -30,6 +30,7 @@ crons = ["0 * * * *"]
 # Nilai non-rahasia saja. Secret diisi via dashboard Cloudflare /
 # `wrangler secret put`, tidak pernah ditulis di repo. Daftar: README.md.
 SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
+SUPABASE_STORAGE_BUCKET = "contentplanz-assets"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x8pp9-22eVsQBxL6bkJ7wA_l1tRAgtb"
 GEMINI_MODEL = "gemini-3.5-flash"
 PUBLIC_BASE_URL = "https://contentplanz.cv"
@@ -49,6 +50,7 @@ run_worker_first = ["/api/*", "/health"]
 
 [env.staging.vars]
 SUPABASE_URL = "https://yumfgbrdfdmtnpkmtjmo.supabase.co"
+SUPABASE_STORAGE_BUCKET = "contentplanz-assets"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x8pp9-22eVsQBxL6bkJ7wA_l1tRAgtb"
 GEMINI_MODEL = "gemini-3.5-flash"
 PUBLIC_BASE_URL = "https://contentplanz-api-staging.ferrydwn25.workers.dev"

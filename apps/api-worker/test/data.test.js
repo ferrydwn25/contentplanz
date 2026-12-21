@@ -266,6 +266,44 @@ test("upload_asset tanpa bucket gagal jujur, tidak mencatat baris", async () => 
   assert.equal(tables.get("media_library").length, 0);
 });
 
+test("upload_asset bucket private menghasilkan signed URL dan delete_asset menghapus objek", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || "GET" });
+    if (String(url).includes("/object/sign/")) {
+      return new Response(JSON.stringify({
+        signedURL: "/object/sign/contentplanz-assets/General/test-foto.png?token=uji",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const { ctx, tables } = ctxWith({ media_library: [] }, {
+      env: {
+        SUPABASE_URL: "https://contoh.supabase.co",
+        SUPABASE_SECRET_KEY: "secret-uji",
+        SUPABASE_STORAGE_BUCKET: "contentplanz-assets",
+      },
+    });
+    const res = await dataActions.upload_asset(ctx, {
+      fileName: "foto.png",
+      mimeType: "image/png",
+      base64Data: Buffer.from("png-palsu").toString("base64"),
+      brandName: "General",
+    });
+    assert.equal(res.success, true);
+    assert.match(res.file_url, /\/object\/sign\/contentplanz-assets\//);
+    assert.equal(tables.get("media_library").length, 1);
+    const deleted = await dataActions.delete_asset(ctx, { mediaId: res.media_id });
+    assert.equal(deleted.success, true);
+    assert.equal(tables.get("media_library").length, 0);
+    assert.ok(calls.some((call) => call.method === "DELETE"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("bootstrap dual keys tanpa token", async () => {
   const { ctx } = ctxWith({
     brand_context: [{ brand_id: "b1", brand_name: "Babol" }],

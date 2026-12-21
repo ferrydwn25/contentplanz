@@ -1142,12 +1142,32 @@ async function uploadAsset(ctx, body) {
     const text = (await res.text().catch(() => "")).slice(0, 300);
     return fail(`Upload ke Supabase Storage gagal (HTTP ${res.status}): ${text}`);
   }
-  /* URL publik: bucket harus public agar file_url bisa dirender
-     frontend/dipakai publish. Bila bucket private, koordinator perlu
-     mengganti ini dengan signed URL saat cutover. */
-  const fileUrl =
-    `${base}/storage/v1/object/public/${encodeURIComponent(bucket)}/` +
-    path.split("/").map(encodeURIComponent).join("/");
+  /* Bucket private: file_url adalah signed URL berumur panjang agar
+     frontend dan platform publish bisa mengambil byte tanpa bucket
+     dibuka publik. Token signed hanya memberi akses objek ini. */
+  const signRes = await fetchWithTimeout(
+    `${base}/storage/v1/object/sign/${encodeURIComponent(bucket)}/` +
+      path.split("/").map(encodeURIComponent).join("/"),
+    {
+      method: "POST",
+      headers: {
+        apikey: secretKey,
+        Authorization: `Bearer ${secretKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ expiresIn: 365 * 24 * 60 * 60 }),
+    },
+    30000
+  );
+  const signBody = await signRes.json().catch(() => ({}));
+  const signedPath = signBody.signedURL || signBody.signedUrl || "";
+  if (!signRes.ok || !signedPath) {
+    return fail(
+      `File terunggah ke Storage (${path}) tapi signed URL gagal dibuat (HTTP ${signRes.status}).`);
+  }
+  const fileUrl = signedPath.startsWith("http")
+    ? signedPath
+    : `${base}/storage/v1${signedPath.startsWith("/") ? "" : "/"}${signedPath}`;
   const record = {
     media_id: mediaId,
     brand_name: brandName,
@@ -1259,9 +1279,15 @@ async function deleteAsset(ctx, body) {
   const bucket = ctx.env && ctx.env.SUPABASE_STORAGE_BUCKET;
   const base = String((ctx.env && ctx.env.SUPABASE_URL) || "").replace(/\/$/, "");
   const secretKey = ctx.env && ctx.env.SUPABASE_SECRET_KEY;
-  const prefix = `${base}/storage/v1/object/public/${bucket}/`;
-  if (bucket && base && secretKey && String(row.file_url || "").startsWith(prefix)) {
-    const path = decodeURIComponent(String(row.file_url).slice(prefix.length));
+  const prefixes = [
+    `${base}/storage/v1/object/public/${bucket}/`,
+    `${base}/storage/v1/object/sign/${bucket}/`,
+  ];
+  const prefix = prefixes.find((candidate) =>
+    String(row.file_url || "").startsWith(candidate));
+  if (bucket && base && secretKey && prefix) {
+    const path = decodeURIComponent(
+      String(row.file_url).slice(prefix.length).split("?")[0]);
     try {
       const res = await fetchWithTimeout(
         `${base}/storage/v1/object/${encodeURIComponent(bucket)}/` +
