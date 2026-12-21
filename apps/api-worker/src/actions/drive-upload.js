@@ -28,7 +28,8 @@ export function isDriveUploadSessionUrl(raw) {
     return (
       u.protocol === "https:" &&
       u.hostname === "www.googleapis.com" &&
-      u.pathname.startsWith("/upload/drive/v3/files/")
+      (u.pathname.startsWith("/upload/drive/v3/files/") ||
+        u.pathname === "/upload/youtube/v3/videos")
     );
   } catch {
     return false;
@@ -40,7 +41,7 @@ export async function driveUploadChunk(ctx, request) {
   const uploadUrl = url.searchParams.get("uploadUrl") || "";
   if (!isDriveUploadSessionUrl(uploadUrl)) {
     return jsonResponse(
-      fail("uploadUrl bukan session URI upload Drive yang valid."),
+      fail("uploadUrl bukan session URI upload Google yang valid."),
       400
     );
   }

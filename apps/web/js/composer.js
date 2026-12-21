@@ -756,9 +756,16 @@
             for (let attempt = 0; attempt < 3; attempt++) {
                 let res;
                 try {
-                    res = await fetch(sessionUrl, {
+                    /* Chunk lewat proxy Worker same-origin, sama seperti
+                     * upload Drive >3 MB (21 Des 2026): sesi dibuka
+                     * server-side tanpa Origin, PUT langsung browser ->
+                     * googleapis.com berisiko putus CORS tanpa error
+                     * terbaca. Jalur UI ini belum pernah dites klik
+                     * nyata, tes 152 MB dulu lewat API dari VM. */
+                    await ensureFreshSession();
+                    res = await fetch(apiUrl('/drive-upload-chunk?uploadUrl=' + encodeURIComponent(sessionUrl)), {
                         method: 'PUT',
-                        headers: { 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size },
+                        headers: authHeaders({ 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size }),
                         body: file.slice(start, end)
                     });
                 } catch (e) {

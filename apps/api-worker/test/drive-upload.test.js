@@ -13,6 +13,20 @@ test("session URL Drive valid, host/path lain ditolak", () => {
   assert.equal(isDriveUploadSessionUrl("https://evil.example/upload/drive/v3/files/abc"), false);
   assert.equal(isDriveUploadSessionUrl("https://www.googleapis.com/drive/v3/files/abc"), false);
   assert.equal(isDriveUploadSessionUrl(""), false);
+  assert.equal(
+    isDriveUploadSessionUrl(
+      "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=x"
+    ),
+    true
+  );
+  assert.equal(
+    isDriveUploadSessionUrl("https://www.googleapis.com/upload/youtube/v3/videos/abc"),
+    false
+  );
+  assert.equal(
+    isDriveUploadSessionUrl("https://www.googleapis.com/upload/gmail/v1/users/me/messages"),
+    false
+  );
 });
 
 test("proxy chunk meneruskan Content-Range dan mengembalikan 308 + Range", async () => {
