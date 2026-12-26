@@ -112,9 +112,13 @@
          * header-nya tidak ada di Sheet, nilainya undefined dan pemakai
          * fungsi ini menampilkan empty state / '-' (bukan angka karangan). */
         function anSheetRows(sheetRows, platform) {
+            /* Ketat: baris tanpa platform/brand TIDAK lolos filter.
+               Dulu baris kosong dianggap cocok semua, sehingga snapshot
+               account_metrics (yang tidak membawa brand/platform)
+               tercampur antar akun di semua brand/platform. */
             return (sheetRows || []).filter(r => {
-                if (platform && String(r.platform || '') !== '' && String(r.platform) !== platform) return false;
-                if (state.activeBrand && state.activeBrand !== 'ALL' && r.brand_name && String(r.brand_name) !== String(state.activeBrand)) return false;
+                if (platform && String(r.platform || '') !== platform) return false;
+                if (state.activeBrand && state.activeBrand !== 'ALL' && String(r.brand_name || '') !== String(state.activeBrand)) return false;
                 return true;
             });
         }
@@ -137,20 +141,26 @@
             /* Jumlah SEMUA akun per tanggal (mode Semua Brand):
              * snapshot terbesar per akun per hari, lalu dijumlahkan
              * antar-akun — bukan maks global yang menyisakan 1 akun. */
-            const perAccountDay = {};
+            /* Per akun per hari (snapshot terakhir hari itu), lalu
+               carry-forward: akun yang tidak snapshot di suatu tanggal
+               memakai nilai terakhirnya, supaya total tidak anjlok
+               hanya karena hari itu akun lain yang tersimpan. */
+            const perAccount = {};
             rows.forEach(r => {
-                const raw = String(r[dateField]);
-                const day = raw.slice(0, 10);
-                const acc = String(r.username || r.account_name || r.brand_name || '');
-                const key = day + '|' + acc;
-                perAccountDay[key] = Math.max(perAccountDay[key] || 0, anNum(r.followers));
+                const day = String(r[dateField]).slice(0, 10);
+                const acc = String(r.account_id || r.username || r.account_name || r.brand_name || '');
+                if (!perAccount[acc]) perAccount[acc] = {};
+                perAccount[acc][day] = anNum(r.followers);
             });
-            const byDate = {};
-            Object.keys(perAccountDay).forEach(key => {
-                const day = key.slice(0, 10);
-                byDate[day] = (byDate[day] || 0) + perAccountDay[key];
+            const days = [...new Set(rows.map(r => String(r[dateField]).slice(0, 10)))].sort();
+            const series = days.map(day => {
+                let total = 0;
+                Object.values(perAccount).forEach(byDay => {
+                    const known = Object.keys(byDay).filter(d => d <= day).sort();
+                    if (known.length) total += byDay[known[known.length - 1]];
+                });
+                return { label: day, followers: total };
             });
-            const series = Object.keys(byDate).sort().map(k => ({ label: k, followers: byDate[k] }));
             return { series: series.slice(-14), dateField: dateField };
         }
 
@@ -521,10 +531,10 @@
             const { series } = anFollowerSeries(platform);
             if (series.length < 2) {
                 const why = !hasSheet
-                    ? 'Tab ACCOUNT_METRICS masih kosong — belum ada snapshot followers yang tersimpan, jadi belum ada deret waktu untuk digambar.'
-                    : 'Belum ada deret waktu followers untuk platform ini di ACCOUNT_METRICS (butuh minimal 2 snapshot bertanggal; kolom tanggal yang dikenali: metric_date, date, recorded_date, recorded_at, created_at, updated_at).';
+                    ? 'Belum ada snapshot followers tersimpan di database, jadi belum ada deret waktu untuk digambar.'
+                    : 'Belum cukup snapshot followers untuk brand/platform ini (butuh minimal 2 hari snapshot; snapshot tersimpan tiap kali data API ditarik).';
                 wrap.innerHTML = `<div class="an-empty">${esc(why)}</div>`;
-                if (note) note.innerText = 'Sumber: ACCOUNT_METRICS (database) — snapshot followers akun terhubung.';
+                if (note) note.innerText = 'Sumber: snapshot followers akun ini di database ContentPlanz.';
                 return;
             }
             const max = Math.max.apply(null, series.map(p => p.followers));
@@ -543,7 +553,7 @@
                 </div>`;
             if (note) {
                 const sign = delta > 0 ? '+' : '';
-                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: ACCOUNT_METRICS (database), ${series.length} snapshot.`;
+                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: snapshot followers akun ini di database ContentPlanz, ${series.length} hari.`;
             }
         }
 

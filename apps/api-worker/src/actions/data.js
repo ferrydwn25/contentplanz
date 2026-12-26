@@ -314,6 +314,14 @@ async function bootstrap(ctx) {
   /* Koneksi yang sudah diputuskan tidak ikut ke frontend: barisnya
      dipertahankan di DB (semantik GAS), tapi tidak boleh tampil
      nempel di brand. */
+  /* account_metrics hanya punya account_id (tanpa brand/platform):
+     tanpa join ini frontend tidak bisa memfilter snapshot per
+     brand/platform dan grafik followers tercampur semua akun. */
+  const accountById = new Map(accounts.map((a) => [String(a.account_id), a]));
+  const enrichedAccountMetrics = accountMetrics.map((m) => {
+    const a = accountById.get(String(m.account_id));
+    return a ? { ...m, brand_name: a.brand_name, platform: a.platform, username: a.username } : m;
+  });
   const activeConnections = connections.filter((c) => {
     const st = String(c.status || "").toLowerCase();
     return st !== "disconnected" && st !== "removed";
@@ -335,7 +343,7 @@ async function bootstrap(ctx) {
     campaigns,
     media,
     metrics,
-    accountMetrics,
+    accountMetrics: enrichedAccountMetrics,
     scheduleSlots: slots,
     brandContext,
     oauthConnections: activeConnections,
