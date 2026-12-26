@@ -787,6 +787,11 @@ async function modeAnalytics(ctx, allConns) {
               brand: conn.brand_name,
               username: conn.username,
               title: (v.snippet && v.snippet.title) || "YouTube Video",
+              url: "https://www.youtube.com/watch?v=" + v.id,
+              thumbnail: (v.snippet && v.snippet.thumbnails && ((v.snippet.thumbnails.medium || v.snippet.thumbnails.default || {}).url)) || null,
+              likes, comments, shares: null,
+              date: (v.snippet && v.snippet.publishedAt) || null,
+              format: "Video",
               views,
               engagement: eng,
               er: er.toFixed(2) + "%",
@@ -837,7 +842,7 @@ async function modeAnalytics(ctx, allConns) {
           ),
           fetchWithTimeout(
             `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media` +
-              "?fields=id,caption,like_count,comments_count,media_type,timestamp&limit=10" +
+              "?fields=id,caption,like_count,comments_count,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=10" +
               `&access_token=${encodeURIComponent(token)}`
           ),
         ]);
@@ -905,6 +910,12 @@ async function modeAnalytics(ctx, allConns) {
             brand: conn.brand_name,
             username: conn.username,
             title: (m.caption || "Instagram Post").slice(0, 55),
+            caption: m.caption || "",
+            url: m.permalink || null,
+            thumbnail: m.thumbnail_url || m.media_url || null,
+            likes, comments, shares: null,
+            date: m.timestamp || null,
+            format: m.media_product_type === "REELS" ? "Reel" : (m.media_type === "CAROUSEL_ALBUM" ? "Carousel" : m.media_type === "VIDEO" ? "Video" : "Foto"),
             views: reach,
             engagement: eng,
             er: er.toFixed(2) + "%",
@@ -981,7 +992,7 @@ async function modeAnalytics(ctx, allConns) {
         const vRes = lean && !statsOk
           ? null
           : await fetchWithTimeout(
-          "https://open.tiktokapis.com/v2/video/list/?fields=id,title,create_time,view_count,like_count,comment_count,share_count",
+          "https://open.tiktokapis.com/v2/video/list/?fields=id,title,cover_image_url,share_url,embed_link,create_time,view_count,like_count,comment_count,share_count",
           {
             method: "POST",
             headers: {
@@ -1025,6 +1036,12 @@ async function modeAnalytics(ctx, allConns) {
               brand: conn.brand_name,
               username: conn.username,
               title: v.title || "TikTok Video",
+              url: v.share_url || null,
+              embed: v.embed_link || null,
+              thumbnail: v.cover_image_url || null,
+              likes, comments, shares,
+              date: v.create_time ? new Date(v.create_time * 1000).toISOString() : null,
+              format: "Video",
               views,
               engagement: eng,
               er: er.toFixed(2) + "%",
@@ -1153,6 +1170,12 @@ async function modeAnalytics(ctx, allConns) {
                 brand: conn.brand_name,
               username: conn.username,
                 title: (post.text || "Threads Post").slice(0, 55),
+                caption: post.text || "",
+                url: post.permalink || null,
+                thumbnail: null,
+                likes, comments, shares,
+                date: post.timestamp || null,
+                format: "Post",
                 views,
                 engagement: eng,
                 er:

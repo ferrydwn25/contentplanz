@@ -376,6 +376,8 @@
                     `).join('');
             }
 
+            renderTopBottom('an-topbottom', s.topPosts || []);
+
             const ctx = document.getElementById('anPlatformChart');
             if (ctx && typeof Chart !== 'undefined') {
                 if (anChartInstance) anChartInstance.destroy();
@@ -503,7 +505,8 @@
              * ACCOUNT_METRICS. Satu-satunya sumber deret waktu yang ada. */
             renderFollowerGrowth(platform);
 
-            /* (3) Tabel konten teratas platform itu. */
+            /* (3) Top/Bottom + tabel konten teratas platform itu. */
+            renderTopBottom('an-detail-topbottom', (s.topPosts || []).filter(r => String(r.platform) === platform));
             renderPlatformTopTable(platform);
 
             /* (4) Demografi — kartu hanya tampil bila datanya nyata ada. */
@@ -615,3 +618,138 @@
                 <p class="text-[11px] text-gray-400 mt-4">Sumber: Insights resmi ${esc(platform)} lewat akun terhubung.</p>`;
         }
 
+
+        /* =====================================================================
+         * TOP 3 / BOTTOM 3 KONTEN — pola Insight adm.monacruzofficial.com
+         * (diverifikasi Ferry 27 Des 2026): baris thumbnail portrait ringkas
+         * tombol play, caption maks 2 baris, chip format, nama akun, views +
+         * multiplier vs median (hijau >=1,5x, merah <=0,5x); klik thumbnail
+         * membuka modal kiri embed platform kanan panel detail metrik.
+         * Sumber: topPosts live API (url/thumbnail/likes/dll dari social-sync).
+         * Median dihitung dari konten terhitung yang sama, per platform.
+         * Badge Ads & rata-rata tonton TIDAK ditampilkan: datanya tidak ada.
+         * ===================================================================== */
+        function anMedian(nums) {
+            const a = nums.filter(n => n > 0).sort((x, y) => x - y);
+            if (!a.length) return 0;
+            const m = Math.floor(a.length / 2);
+            return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+        }
+        function anShort(v) {
+            v = anNum(v);
+            if (v >= 1e6) return (v / 1e6).toFixed(1).replace('.', ',').replace(',0', '') + ' jt';
+            if (v >= 1e3) return (v / 1e3).toFixed(1).replace('.', ',').replace(',0', '') + ' rb';
+            return String(v);
+        }
+        function anMult(row, medians) {
+            const med = medians[row.platform] || 0;
+            return med > 0 ? anNum(row.views) / med : null;
+        }
+        function anMultHtml(row, medians) {
+            const x = anMult(row, medians);
+            if (x === null) return '';
+            const cls = x >= 1.5 ? 'text-green-600' : x <= 0.5 ? 'text-red-500' : 'text-gray-400';
+            const txt = (x >= 10 ? Math.round(x) : x.toFixed(1).replace('.', ',')) + '× median';
+            return `<div class="text-[11px] font-bold ${cls}">${esc(txt)}</div>`;
+        }
+        function anEmbedUrl(row) {
+            const u = String(row.url || '');
+            if (row.platform === 'YouTube') { const m = u.match(/[?&]v=([\w-]+)/); return m ? 'https://www.youtube.com/embed/' + m[1] : ''; }
+            if (row.platform === 'Instagram') { const m = u.match(/instagram\.com\/(?:p|reel|tv)\/([\w-]+)/); return m ? 'https://www.instagram.com/p/' + m[1] + '/embed' : ''; }
+            if (row.platform === 'TikTok') return row.embed || '';
+            return '';
+        }
+        function anContentRow(row, rank, medians, idx) {
+            const thumb = row.thumbnail
+                ? `<img src="${esc(row.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : '';
+            return `
+            <div class="flex items-center gap-3 py-3 border-b border-gray-100 last:border-0">
+                <button type="button" onclick="anOpenContent(${idx})" title="Putar konten"
+                    class="relative shrink-0 w-12 h-[68px] rounded-lg overflow-hidden bg-gradient-to-br from-gray-700 to-gray-900">
+                    ${thumb}
+                    <span class="absolute inset-0 flex items-center justify-center text-white text-sm drop-shadow">▶</span>
+                    <span class="absolute bottom-0.5 left-1 text-[10px] font-extrabold text-white drop-shadow">#${rank}</span>
+                </button>
+                <div class="flex-1 min-w-0">
+                    <button type="button" onclick="anOpenContent(${idx})" class="text-left w-full">
+                        <span class="block text-xs font-semibold text-gray-900 leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(row.title || '(tanpa judul)')}</span>
+                    </button>
+                    <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(row.format || row.platform)}</span>
+                        <span class="text-[11px] text-gray-400 truncate">@${esc(String(row.username || '').replace(/^@/, ''))} · ${esc(row.platform)}</span>
+                        ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" title="Buka konten di platform" class="text-gray-400 hover:text-blue-600 text-xs">↗</a>` : ''}
+                    </div>
+                </div>
+                <div class="text-right shrink-0">
+                    <div class="text-sm font-extrabold text-gray-900">${esc(anShort(row.views))}</div>
+                    <div class="text-[10px] text-gray-400">views</div>
+                    ${anMultHtml(row, medians)}
+                </div>
+            </div>`;
+        }
+        function renderTopBottom(containerId, pool) {
+            const el = document.getElementById(containerId);
+            if (!el) return;
+            const rows = (pool || []).filter(r => anNum(r.views) > 0 || r.url);
+            if (rows.length === 0) { el.innerHTML = ''; return; }
+            const medians = {};
+            AN_PLATFORMS.forEach(p => { medians[p] = anMedian(rows.filter(r => r.platform === p).map(r => anNum(r.views))); });
+            const sorted = rows.slice().sort((a, b) => anNum(b.views) - anNum(a.views));
+            const top = sorted.slice(0, 3);
+            const bottom = sorted.slice(3).slice(-3).reverse();
+            state._anContentPool = sorted;
+            const idxOf = r => sorted.indexOf(r);
+            const card = (title, sub, list, empty) => `
+                <div class="apple-card p-5">
+                    <h4 class="font-bold text-base text-gray-900">${esc(title)}</h4>
+                    <p class="text-[11px] text-gray-400 mb-1">${esc(sub)}</p>
+                    ${list.length ? list.map((r, i) => anContentRow(r, i + 1, medians, idxOf(r))).join('')
+                        : `<p class="text-xs text-gray-400 py-4">${esc(empty)}</p>`}
+                </div>`;
+            el.innerHTML =
+                card('Top 3 — konten menang', 'Views terbanyak dari konten terhitung · klik thumbnail buat embed + detail', top, 'Belum ada data konten.') +
+                card('Bottom 3 — konten terlemah', 'Views terkecil dari konten terhitung, tidak tumpang tindih Top 3', bottom, 'Konten terhitung belum cukup buat Bottom 3.');
+        }
+        function anOpenContent(idx) {
+            const row = (state._anContentPool || [])[idx];
+            if (!row) return;
+            let modal = document.getElementById('an-content-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'an-content-modal';
+                modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4';
+                modal.style.background = 'rgba(0,0,0,.55)';
+                modal.onclick = e => { if (e.target === modal) modal.remove(); };
+                document.body.appendChild(modal);
+            }
+            const embed = anEmbedUrl(row);
+            const left = embed
+                ? `<iframe src="${esc(embed)}" class="w-full h-full" style="border:0" allowfullscreen loading="lazy"></iframe>`
+                : (row.thumbnail ? `<img src="${esc(row.thumbnail)}" alt="" class="w-full h-full object-cover">`
+                    : `<div class="w-full h-full flex items-center justify-center text-gray-400 text-xs p-4 text-center">Embed tidak tersedia buat platform ini</div>`);
+            const metric = (label, val) => (val === null || val === undefined || val === '') ? '' :
+                `<div><span class="text-gray-400 block text-[10px] uppercase font-bold">${esc(label)}</span><strong class="text-sm">${esc(val)}</strong></div>`;
+            const dateTxt = row.date ? new Date(row.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+            modal.innerHTML = `
+            <div class="bg-white rounded-2xl overflow-hidden flex flex-col sm:flex-row max-w-3xl w-full max-h-[90vh]">
+                <div class="sm:w-[320px] shrink-0 bg-black" style="aspect-ratio:9/16;max-height:90vh">${left}</div>
+                <div class="flex-1 p-5 overflow-y-auto relative">
+                    <button type="button" onclick="document.getElementById('an-content-modal').remove()" class="absolute top-3 right-3 text-gray-400 hover:text-gray-900 text-lg leading-none">✕</button>
+                    <p class="text-sm font-semibold text-gray-900 leading-snug pr-6">${esc(row.caption || row.title || '(tanpa judul)')}</p>
+                    <div class="flex items-center gap-1.5 mt-2 flex-wrap">
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(row.format || row.platform)}</span>
+                        <span class="text-[11px] text-gray-400">@${esc(String(row.username || '').replace(/^@/, ''))} · ${esc(row.platform)}${dateTxt ? ' · ' + esc(dateTxt) : ''}</span>
+                    </div>
+                    ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" class="inline-block mt-3 text-xs font-bold text-blue-600">Buka di ${esc(row.platform)} ↗</a>` : ''}
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-3 mt-4">
+                        ${metric('Views', anFmt(row.views))}
+                        ${metric('Likes', row.likes === null || row.likes === undefined ? null : anFmt(row.likes))}
+                        ${metric('Komentar', row.comments === null || row.comments === undefined ? null : anFmt(row.comments))}
+                        ${metric('Share', row.shares === null || row.shares === undefined ? null : anFmt(row.shares))}
+                        ${metric('Interaksi', anFmt(row.engagement))}
+                        ${metric('ER', row.er)}
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-4">Sumber: API resmi ${esc(row.platform)} lewat akun terhubung. Metrik yang tidak disediakan platform tidak ditampilkan.</p>
+                </div>
+            </div>`;
+        }
