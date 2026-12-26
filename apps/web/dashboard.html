@@ -851,6 +851,31 @@
                     <span id="an-account-filter-note" class="text-[11px] text-gray-400"></span>
                 </div>
 
+                <!-- Filter tanggal global (27 Des 2026, pola Insight adm):
+                     preset + custom rentang; periode pembanding setara
+                     sebelumnya ditampilkan dan menyaring semua blok. -->
+                <div class="apple-card p-4 space-y-3">
+                    <div class="flex flex-wrap items-center gap-2" id="an-range-presets">
+                        <span class="text-xs font-bold text-gray-700 mr-1">Periode</span>
+                        <button type="button" class="an-tab" data-an-range="month" onclick="setAnalyticsRange('month')">Bulan ini</button>
+                        <button type="button" class="an-tab" data-an-range="lastMonth" onclick="setAnalyticsRange('lastMonth')">Bulan lalu</button>
+                        <button type="button" class="an-tab" data-an-range="7d" onclick="setAnalyticsRange('7d')">7 hari terakhir</button>
+                        <button type="button" class="an-tab" data-an-range="90d" onclick="setAnalyticsRange('90d')">90 hari terakhir</button>
+                        <button type="button" class="an-tab" data-an-range="custom" onclick="setAnalyticsRange('custom')">Custom</button>
+                    </div>
+                    <div id="an-range-custom" class="hidden flex flex-wrap items-center gap-2">
+                        <label class="text-[11px] font-bold text-gray-500">Dari <input type="date" id="an-range-from" class="apple-input" style="width:auto;padding:6px 8px;font-size:12px"></label>
+                        <label class="text-[11px] font-bold text-gray-500">Sampai <input type="date" id="an-range-to" class="apple-input" style="width:auto;padding:6px 8px;font-size:12px"></label>
+                        <button type="button" class="an-tab an-tab-active" onclick="applyAnalyticsCustomRange()">Terapkan</button>
+                    </div>
+                    <p id="an-range-note" class="text-[11px] text-gray-400 leading-relaxed"></p>
+                </div>
+
+                <!-- Insight pola adm: card metrik klik-pilih seri, grafik
+                     harian vs pembanding, di balik angkanya, format/durasi,
+                     heatmap jam, kalender post, tabel Semua post. -->
+                <div id="an-insight" class="space-y-6"></div>
+
                 <!-- Ringkasan gabungan ("Semua") — isi lama, id dipertahankan. -->
                 <div id="an-overview" class="space-y-6">
                 <div class="grid grid-cols-2 md:grid-cols-5 gap-4">

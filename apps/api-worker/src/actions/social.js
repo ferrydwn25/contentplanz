@@ -1177,7 +1177,7 @@ async function modeAnalytics(ctx, allConns) {
           );
           return r.json().catch(() => ({}));
         };
-        const ttFields = "id,title,cover_image_url,share_url,embed_link,create_time,view_count,like_count,comment_count,share_count";
+        const ttFields = "id,title,cover_image_url,share_url,embed_link,create_time,duration,view_count,like_count,comment_count,share_count";
         let vJson = lean && !statsOk
           ? { error: { code: "scope_not_approved", message: "video.list scope belum ada di token lama" } }
           : await ttVideoList(ttFields + ",privacy_level");
@@ -1225,6 +1225,7 @@ async function modeAnalytics(ctx, allConns) {
               likes, comments, shares,
               date: v.create_time ? new Date(v.create_time * 1000).toISOString() : null,
               format: "Video",
+              durationSec: v.duration ? parseInt(v.duration) : null,
               ...contentPrivacy("TikTok", v),
               views,
               engagement: eng,
@@ -1434,9 +1435,9 @@ async function modeAnalytics(ctx, allConns) {
     ? Math.round(retValues.reduce((a, b) => a + b, 0) / retValues.length)
     : 0;
   summary.topPosts.sort((a, b) => b.views - a.views);
-  /* Simpan 40 teratas + 20 terbawah (unik): Bottom 10 frontend
-   * tidak boleh hanya berisi sisa Top 40. */
-  const keepPosts = new Set([...summary.topPosts.slice(0, 40), ...summary.topPosts.slice(-20)]);
+  /* Simpan 80 teratas + 40 terbawah (unik): Bottom 10 + filter
+   * tanggal/tabel Semua post frontend butuh pool lebih dalam. */
+  const keepPosts = new Set([...summary.topPosts.slice(0, 80), ...summary.topPosts.slice(-40)]);
   summary.topPosts = summary.topPosts.filter((r) => keepPosts.has(r));
 
   for (const w of apiWarnings) summary.insights.push(`⚠️ ${w}`);

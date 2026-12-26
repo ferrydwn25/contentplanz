@@ -427,27 +427,26 @@
             if (overview) overview.classList.toggle('hidden', platform !== AN_ALL);
             if (detail) detail.classList.toggle('hidden', platform === AN_ALL);
             const selected = anRenderAccountFilter(s, platform);
+            renderInsight(s, platform, selected);
             if (platform !== AN_ALL) {
                 renderPlatformDetail(platform, s, selected);
                 return; /* sub-page detail menggantikan ringkasan */
             }
 
-            const filteredPosts = anFilterPosts(s.topPosts || [], selected);
-            if (selected) {
-                /* KPI satu akun dari byPlatform.accounts + pool kontennya. */
+            const filteredPosts = (state._anPeriod && state._anPeriod.cur) || anFilterPosts(s.topPosts || [], selected);
+            {
+                /* KPI periode terpilih: views/interaksi/ER dari konten
+                 * terbit di periode; followers = total saat ini. */
+                const pViews = anSum(filteredPosts, 'views');
+                const pEng = anSum(filteredPosts, 'engagement');
                 const ret = anAccountRetention(selected, filteredPosts);
-                document.getElementById('an-followers').innerText = selected.followers === null || selected.followers === undefined ? '—' : anFmt(selected.followers);
-                document.getElementById('an-views').innerText = anFmt(selected.views);
-                document.getElementById('an-eng').innerText = anFmt(selected.engagement);
-                document.getElementById('an-er').innerText = anPct(selected.engagement, selected.views) + '%';
-                document.getElementById('an-retention').innerText = ret ? ret.value + '%' : '-';
-            } else {
-                const totalEng = (s.totalLikes || 0) + (s.totalComments || 0) + (s.totalShares || 0);
-                document.getElementById('an-followers').innerText = (s.totalFollowers || 0).toLocaleString();
-                document.getElementById('an-views').innerText = (s.totalViews || 0).toLocaleString();
-                document.getElementById('an-eng').innerText = totalEng.toLocaleString();
-                document.getElementById('an-er').innerText = `${s.avgEngagementRate}%`;
-                document.getElementById('an-retention').innerText = `${s.avgRetentionScore}%`;
+                document.getElementById('an-followers').innerText = selected
+                    ? (selected.followers === null || selected.followers === undefined ? '—' : anFmt(selected.followers))
+                    : (s.totalFollowers || 0).toLocaleString();
+                document.getElementById('an-views').innerText = anFmt(pViews);
+                document.getElementById('an-eng').innerText = anFmt(pEng);
+                document.getElementById('an-er').innerText = anPct(pEng, pViews) + '%';
+                document.getElementById('an-retention').innerText = ret ? ret.value + '%' : (s.avgRetentionScore ? s.avgRetentionScore + '%' : '-');
             }
 
             const pContainer = document.getElementById('an-platform-cards');
@@ -461,7 +460,9 @@
                     /* Filter akun: kartu platform akun terpilih menampilkan
                      * angka akun itu; platform lain di luar filter ("—"). */
                     const inFilter = !selected || selected.platform === p;
-                    const src = selected && inFilter ? selected : info;
+                    const platPosts = filteredPosts.filter(r => r.platform === p);
+                    const src = Object.assign({}, selected && inFilter ? selected : info,
+                        { views: anSum(platPosts, 'views'), engagement: anSum(platPosts, 'engagement') });
                     const ret = selected && inFilter ? anAccountRetention(selected, filteredPosts) : null;
                     const retentionTxt = selected
                         ? (inFilter && ret ? ret.value + '%' : '-')
@@ -538,13 +539,13 @@
                         datasets: [
                             {
                                 label: 'Views / Reach',
-                                data: labels.map(l => selected ? (selected.platform === l ? anNum(selected.views) : 0) : (s.byPlatform[l]?.views || 0)),
+                                data: labels.map(l => anSum(filteredPosts.filter(r => r.platform === l), 'views')),
                                 backgroundColor: '#007AFF',
                                 borderRadius: 6
                             },
                             {
                                 label: 'Interaksi',
-                                data: labels.map(l => selected ? (selected.platform === l ? anNum(selected.engagement) : 0) : (s.byPlatform[l]?.engagement || 0)),
+                                data: labels.map(l => anSum(filteredPosts.filter(r => r.platform === l), 'engagement')),
                                 backgroundColor: '#10B981',
                                 borderRadius: 6
                             }
@@ -570,7 +571,7 @@
             const username = conn ? (conn.username || conn.account_name || '') : '';
             const accounts = anAccountsInScope(s, platform);
             const multi = accounts.length > 1;
-            const filteredPosts = anFilterPosts((s.topPosts || []).filter(r => String(r.platform) === platform), selected);
+            const filteredPosts = (state._anPeriod && state._anPeriod.cur) || anFilterPosts((s.topPosts || []).filter(r => String(r.platform) === platform), selected);
 
             const titleEl = document.getElementById('an-detail-title');
             if (titleEl) titleEl.innerText = platform;
@@ -610,7 +611,11 @@
              * disetujui tampil "—" + catatan di atas, bukan 0. */
             const follNA = info.followersAvailable === false;
             const viewsNA = info.viewsAvailable === false;
-            const src = selected || info;
+            const src = Object.assign({}, selected || info, {
+                views: anSum(filteredPosts, 'views'),
+                engagement: anSum(filteredPosts, 'engagement'),
+                posts: filteredPosts.length
+            });
             const tot = multi && !selected ? 'Total ' : '';
             const ret = selected ? anAccountRetention(selected, filteredPosts) : null;
             const retEstimated = selected ? (!ret || ret.estimated) : info.retentionEstimated !== false;
@@ -661,7 +666,7 @@
 
             /* (3) Top/Bottom + tabel konten teratas platform itu. */
             renderTopBottom('an-detail-topbottom', filteredPosts);
-            renderPlatformTopTable(platform, selected);
+            renderPlatformTopTable(platform, selected, filteredPosts);
 
             /* (4) Demografi — kartu hanya tampil bila datanya nyata ada. */
             renderPlatformDemographics(platform);
@@ -672,7 +677,9 @@
             const note = document.getElementById('an-growth-note');
             if (!wrap) return;
             const hasSheet = (state.accountMetrics || []).length > 0;
-            const { series } = anFollowerSeries(platform, selected);
+            const range = anRange();
+            const { series: allSeries } = anFollowerSeries(platform, selected);
+            const series = allSeries.filter(p => p.label >= range.from && p.label <= range.to);
             if (series.length < 2) {
                 const why = !hasSheet
                     ? 'Belum ada snapshot followers tersimpan di database, jadi belum ada deret waktu untuk digambar.'
@@ -703,10 +710,19 @@
             }
         }
 
-        function renderPlatformTopTable(platform, selected) {
+        function renderPlatformTopTable(platform, selected, periodPosts) {
             const tbody = document.getElementById('an-detail-top-body');
             if (!tbody) return;
-            const rows = anPlatformTopRows(platform, selected);
+            /* Tabel periode terpilih (filter tanggal+akun aktif). */
+            const rows = (periodPosts || []).slice().sort((a, b) => anNum(b.views) - anNum(a.views)).slice(0, 10).map(r => ({
+                title: (r.username ? '@' + String(r.username).replace(/^@/, '') + ' · ' : '') + (r.title || ''),
+                views: anNum(r.views),
+                likes: r.likes === null || r.likes === undefined ? null : anNum(r.likes),
+                comments: r.comments === null || r.comments === undefined ? null : anNum(r.comments),
+                engagement: anNum(r.engagement),
+                er: r.er || (anPct(anNum(r.engagement), anNum(r.views)) + '%'),
+                retention: r.retention || '-'
+            }));
             const note = document.getElementById('an-detail-top-note');
             if (rows.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-gray-400">Belum ada data performa konten untuk ${esc(platform)} — hubungkan akun ${esc(platform)} lalu klik "Tarik Data API Terbaru".</td></tr>`;
@@ -886,8 +902,8 @@
                 section('Top 10 — konten menang', `Views terbanyak dari ${rows.length} konten terhitung · klik card buat embed + detail`, top, 'Belum ada data konten.') +
                 section('Bottom 10 — konten terlemah', 'Views terkecil dari konten terhitung, tidak tumpang tindih Top 10', bottom, 'Konten terhitung belum cukup buat Bottom 10 (butuh lebih dari 10 konten).');
         }
-        function anOpenContent(idx) {
-            const row = (state._anContentPool || [])[idx];
+        function anOpenContent(idx, poolName) {
+            const row = (state[poolName || '_anContentPool'] || [])[idx];
             if (!row) return;
             let modal = document.getElementById('an-content-modal');
             if (!modal) {
@@ -962,5 +978,364 @@
                     : 'YouTube Analytics belum punya data retensi buat video ini.';
             } catch (e) {
                 el.textContent = 'Gagal menarik data retensi: ' + e.message;
+            }
+        }
+
+        /* =====================================================================
+         * INSIGHT POLA adm.monacruzofficial.com (Ferry 27 Des 2026):
+         * filter tanggal global + periode pembanding setara sebelumnya,
+         * card metrik klik-pilih seri grafik, grafik per hari dua seri,
+         * asal views konten baru vs lama, Di balik angkanya per 1.000
+         * views, rata-rata views per format & durasi, heatmap jam tayang
+         * terbaik, kalender post, tabel Semua post (cari/format/urut/
+         * pagination). Filter tanggal+akun+platform menyaring semua blok.
+         *
+         * KEJUJURAN DATA: API platform memberi views SEUMUR HIDUP per
+         * konten, bukan views harian akun. Jadi periode = konten yang
+         * TERBIT di periode itu, grafik harian = views konten terbit per
+         * hari, delta = vs konten terbit periode pembanding. Demografi
+         * TikTok, asal views FYP, rata-rata tonton TikTok, kunjungan
+         * profil, dan simpan tidak disediakan API: tidak dikarang.
+         * ===================================================================== */
+        function anWibToday() {
+            const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+            return parts; /* YYYY-MM-DD */
+        }
+        function anAddDays(day, n) {
+            const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+            return d.toISOString().slice(0, 10);
+        }
+        function anDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000); }
+        function anRange() {
+            const r = state.analyticsRange || { preset: 'month' };
+            const today = anWibToday();
+            let from, to = today;
+            if (r.preset === 'lastMonth') {
+                const first = today.slice(0, 8) + '01';
+                to = anAddDays(first, -1); from = to.slice(0, 8) + '01';
+            } else if (r.preset === '7d') from = anAddDays(today, -6);
+            else if (r.preset === '90d') from = anAddDays(today, -89);
+            else if (r.preset === 'custom' && r.from && r.to) { from = r.from <= r.to ? r.from : r.to; to = r.from <= r.to ? r.to : r.from; }
+            else from = today.slice(0, 8) + '01'; /* month */
+            const len = anDayDiff(from, to) + 1;
+            return { preset: r.preset || 'month', from, to, len, prevFrom: anAddDays(from, -len), prevTo: anAddDays(from, -1) };
+        }
+        function setAnalyticsRange(preset) {
+            state.analyticsRange = Object.assign({}, state.analyticsRange, { preset });
+            state._anPostPage = 0;
+            renderAnalyticsDashboard();
+        }
+        function applyAnalyticsCustomRange() {
+            const from = document.getElementById('an-range-from').value;
+            const to = document.getElementById('an-range-to').value;
+            if (!from || !to) { showToast('Pilih tanggal Dari dan Sampai dulu.', true); return; }
+            state.analyticsRange = { preset: 'custom', from, to };
+            state._anPostPage = 0;
+            renderAnalyticsDashboard();
+        }
+        function anPostDay(row) {
+            if (!row.date) return null;
+            const d = new Date(row.date);
+            if (isNaN(d)) return null;
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+        }
+        function anInRange(row, from, to) { const d = anPostDay(row); return !!d && d >= from && d <= to; }
+        function anSum(rows, f) { return rows.reduce((a, r) => a + anNum(r[f]), 0); }
+        function anDelta(cur, prev) {
+            if (!prev) return cur ? { txt: 'baru', cls: 'text-green-600' } : { txt: '—', cls: 'text-gray-400' };
+            const pct = ((cur - prev) / prev) * 100;
+            const sign = pct > 0 ? '+' : '';
+            return { txt: sign + pct.toFixed(1).replace('.', ',') + '%', cls: pct > 0 ? 'text-green-600' : pct < 0 ? 'text-red-500' : 'text-gray-400' };
+        }
+        function anFmtDay(day) {
+            return new Date(day + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+        }
+        /* Snapshot followers harian (carry-forward) dalam rentang. */
+        function anFollowerDaily(platform, selected, from, to) {
+            const rows = anSheetRows(state.accountMetrics, platform === AN_ALL ? null : platform, selected);
+            const dateField = anDateFieldOf(rows);
+            if (!dateField) return [];
+            const perAccount = {};
+            rows.forEach(r => {
+                const day = String(r[dateField]).slice(0, 10);
+                const acc = String(r.account_id || r.username || r.brand_name || '');
+                if (!perAccount[acc]) perAccount[acc] = {};
+                perAccount[acc][day] = anNum(r.followers);
+            });
+            const out = [];
+            for (let d = from; d <= to; d = anAddDays(d, 1)) {
+                let total = 0, any = false;
+                Object.values(perAccount).forEach(byDay => {
+                    const known = Object.keys(byDay).filter(x => x <= d).sort();
+                    if (known.length) { total += byDay[known[known.length - 1]]; any = true; }
+                });
+                out.push(any ? total : null);
+            }
+            return out;
+        }
+        function setAnalyticsMetric(m) { state.analyticsMetric = m; renderAnalyticsDashboard(); }
+        function anPostSearch(v) { state._anPostQuery = v; state._anPostPage = 0; renderAnalyticsDashboard(); }
+        function anPostFormat(v) { state._anPostFormat = v; state._anPostPage = 0; renderAnalyticsDashboard(); }
+        function anPostSort(v) { state._anPostSort = v; state._anPostPage = 0; renderAnalyticsDashboard(); }
+        function anPostPage(n) { state._anPostPage = n; renderAnalyticsDashboard(); }
+
+        function renderInsight(s, platform, selected) {
+            const el = document.getElementById('an-insight');
+            if (!el) return;
+            const range = anRange();
+            /* Tandai preset aktif + note periode/pembanding. */
+            document.querySelectorAll('[data-an-range]').forEach(b => b.classList.toggle('an-tab-active', b.dataset.anRange === range.preset));
+            const customEl = document.getElementById('an-range-custom');
+            if (customEl) {
+                customEl.classList.toggle('hidden', range.preset !== 'custom');
+                customEl.classList.toggle('flex', range.preset === 'custom');
+                const f = document.getElementById('an-range-from'), t = document.getElementById('an-range-to');
+                if (f && !f.value) f.value = range.from;
+                if (t && !t.value) t.value = range.to;
+            }
+            const note = document.getElementById('an-range-note');
+            if (note) note.innerText = `Periode ${anFmtDay(range.from)} – ${anFmtDay(range.to)} (${range.len} hari) · pembanding ${anFmtDay(range.prevFrom)} – ${anFmtDay(range.prevTo)}. `
+                + 'Periode menyaring konten yang terbit di rentang itu (views = seumur hidup konten dari API, bukan views harian akun); pool konten terhitung dari API, klik Tarik Data API Terbaru untuk menyegarkan.';
+
+            const poolAll = anFilterPosts((s.topPosts || []).filter(r => platform === AN_ALL || String(r.platform) === platform), selected);
+            const cur = poolAll.filter(r => anInRange(r, range.from, range.to));
+            const prev = poolAll.filter(r => anInRange(r, range.prevFrom, range.prevTo));
+            state._anPeriod = { range, cur, prev, poolAll };
+
+            const follCurSeries = anFollowerDaily(platform, selected, range.from, range.to);
+            const follPrevSeries = anFollowerDaily(platform, selected, range.prevFrom, range.prevTo);
+            const follGain = series => {
+                const vals = series.filter(v => v !== null);
+                return vals.length >= 2 ? vals[vals.length - 1] - vals[0] : null;
+            };
+            const igCur = cur.filter(r => r.platform === 'Instagram');
+            const igPrev = prev.filter(r => r.platform === 'Instagram');
+            const metrics = [
+                { key: 'views', label: 'Views', cur: anSum(cur, 'views'), prev: anSum(prev, 'views') },
+                { key: 'engagement', label: 'Interaksi', cur: anSum(cur, 'engagement'), prev: anSum(prev, 'engagement') },
+                { key: 'followers', label: 'Pengikut baru (snapshot)', cur: follGain(follCurSeries), prev: follGain(follPrevSeries) },
+                { key: 'posts', label: 'Post tayang', cur: cur.length, prev: prev.length }
+            ];
+            if (igCur.length || igPrev.length) metrics.push({ key: 'reach', label: 'Reach (Instagram)', cur: anSum(igCur, 'views'), prev: anSum(igPrev, 'views') });
+            if (!metrics.some(m => m.key === state.analyticsMetric)) state.analyticsMetric = 'views';
+            const active = state.analyticsMetric;
+
+            const cards = metrics.map(m => {
+                const d = (m.cur === null || m.prev === null) ? { txt: 'snapshot belum cukup', cls: 'text-gray-400' } : anDelta(m.cur, m.prev);
+                return `<button type="button" onclick="setAnalyticsMetric('${m.key}')" class="apple-card p-4 text-left" style="cursor:pointer;${active === m.key ? 'outline:2px solid #007AFF;outline-offset:-2px' : ''}">
+                    <p class="text-[11px] font-bold text-gray-400 uppercase">${esc(m.label)}</p>
+                    <h3 class="text-2xl font-extrabold mt-1">${m.cur === null ? '—' : esc(anFmt(m.cur))}</h3>
+                    <p class="text-[11px] font-bold ${d.cls} mt-1">${esc(d.txt)} <span class="text-gray-400 font-semibold">vs pembanding${m.prev !== null ? ' (' + esc(anFmt(m.prev)) + ')' : ''}</span></p>
+                </button>`;
+            }).join('');
+
+            /* Seri harian dua periode, sejajar per urutan hari. */
+            const daily = (rows, from, len, field) => {
+                const out = new Array(len).fill(0);
+                rows.forEach(r => { const i = anDayDiff(from, anPostDay(r)); if (i >= 0 && i < len) out[i] += field === 'posts' ? 1 : anNum(r[field]); });
+                return out;
+            };
+            let curSeries, prevSeries;
+            if (active === 'followers') { curSeries = follCurSeries; prevSeries = follPrevSeries; }
+            else if (active === 'reach') { curSeries = daily(igCur, range.from, range.len, 'views'); prevSeries = daily(igPrev, range.prevFrom, range.len, 'views'); }
+            else { curSeries = daily(cur, range.from, range.len, active); prevSeries = daily(prev, range.prevFrom, range.len, active); }
+            const labels = curSeries.map((_, i) => anAddDays(range.from, i).slice(5));
+
+            /* Asal views: konten baru (terbit di periode) vs lama. */
+            const oldPosts = poolAll.filter(r => { const d = anPostDay(r); return d && d < range.from; });
+            const newViews = anSum(cur, 'views'), oldViews = anSum(oldPosts, 'views');
+            const totViews = newViews + oldViews;
+            const newPct = totViews ? Math.round((newViews / totViews) * 100) : 0;
+
+            /* Di balik angkanya per 1.000 views. */
+            const per1000 = (rows, field) => {
+                const v = anSum(rows, 'views');
+                const has = rows.some(r => r[field] !== null && r[field] !== undefined);
+                return v > 0 && has ? (anSum(rows, field) / v) * 1000 : null;
+            };
+            const erOf = rows => { const v = anSum(rows, 'views'); return v > 0 ? (anSum(rows, 'engagement') / v) * 100 : null; };
+            const behind = [
+                ['ER', erOf(cur), erOf(prev), '%'],
+                ['Like / 1.000 views', per1000(cur, 'likes'), per1000(prev, 'likes'), ''],
+                ['Komen / 1.000 views', per1000(cur, 'comments'), per1000(prev, 'comments'), ''],
+                ['Share / 1.000 views', per1000(cur, 'shares'), per1000(prev, 'shares'), ''],
+                ['Simpan / 1.000 views', null, null, '']
+            ].map(([label, c, p, unit]) => {
+                if (c === null) return `<div class="flex justify-between py-2 border-b border-gray-50 text-xs"><span class="text-gray-500">${esc(label)}</span><span class="text-gray-400 font-semibold">tidak tersedia dari API</span></div>`;
+                const d = p === null ? { txt: '—', cls: 'text-gray-400' } : anDelta(c, p);
+                return `<div class="flex justify-between py-2 border-b border-gray-50 text-xs"><span class="text-gray-500">${esc(label)}</span><span><strong>${esc(c.toFixed(1).replace('.', ','))}${unit}</strong> <span class="font-bold ${d.cls}">${esc(d.txt)}</span></span></div>`;
+            }).join('');
+
+            /* Rata-rata views per format & durasi. */
+            const avgBy = (rows, keyFn) => {
+                const groups = {};
+                rows.forEach(r => { const k = keyFn(r); if (!k) return; (groups[k] = groups[k] || []).push(anNum(r.views)); });
+                return Object.entries(groups).map(([k, v]) => ({ k, n: v.length, avg: Math.round(v.reduce((a, b) => a + b, 0) / v.length) }))
+                    .sort((a, b) => b.avg - a.avg);
+            };
+            const barRows = list => list.length ? list.map(g => {
+                const max = Math.max.apply(null, list.map(x => x.avg)) || 1;
+                return `<div class="py-1.5"><div class="flex justify-between text-xs mb-1"><span class="font-semibold">${esc(g.k)} <span class="text-gray-400">(${g.n} post)</span></span><strong>${esc(anFmt(g.avg))} views</strong></div>
+                    <div class="an-demo-track"><div class="an-demo-fill" style="width:${Math.round((g.avg / max) * 100)}%"></div></div></div>`;
+            }).join('') : '<p class="text-xs text-gray-400 py-2">Belum ada konten di periode ini.</p>';
+            const durBucket = r => {
+                const d = anNum(r.durationSec); if (!d) return null;
+                return d < 15 ? '<15 dtk' : d <= 30 ? '15–30 dtk' : d <= 60 ? '31–60 dtk' : d <= 180 ? '61–180 dtk' : '>180 dtk';
+            };
+
+            /* Heatmap jam tayang terbaik: hari x slot 3 jam (WIB), rata-rata views. */
+            const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+            const heat = Array.from({ length: 7 }, () => Array.from({ length: 8 }, () => []));
+            cur.forEach(r => {
+                if (!r.date) return;
+                const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', weekday: 'short', hour: '2-digit', hour12: false }).formatToParts(new Date(r.date));
+                const wd = parts.find(p => p.type === 'weekday').value;
+                const hour = parseInt(parts.find(p => p.type === 'hour').value) % 24;
+                const dayIdx = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(wd);
+                if (dayIdx >= 0) heat[dayIdx][Math.floor(hour / 3)].push(anNum(r.views));
+            });
+            const heatAvg = heat.map(row => row.map(v => v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null));
+            const heatMax = Math.max(1, ...heatAvg.flat().filter(v => v !== null));
+            const heatHtml = `<div class="overflow-x-auto"><table class="text-[10px] w-full" style="border-collapse:separate;border-spacing:2px">
+                <tr><th></th>${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<th class="text-gray-400 font-bold">${String(h).padStart(2, '0')}–${String(h + 3).padStart(2, '0')}</th>`).join('')}</tr>
+                ${heatAvg.map((row, di) => `<tr><td class="font-bold text-gray-500 pr-1">${dayNames[di]}</td>${row.map((v, si) => `<td title="${dayNames[di]} ${si * 3}.00–${si * 3 + 3}.00 WIB${v === null ? ': belum ada post' : ': rata-rata ' + anFmt(v) + ' views'}" class="rounded text-center py-1.5 font-bold" style="background:${v === null ? '#F9FAFB' : 'rgba(0,122,255,' + (0.12 + 0.78 * (v / heatMax)).toFixed(2) + ')'};color:${v !== null && v / heatMax > 0.55 ? '#fff' : '#6B7280'}">${v === null ? '·' : esc(anShort(v))}</td>`).join('')}</tr>`).join('')}
+                </table></div><p class="text-[11px] text-gray-400 mt-2">Rata-rata views konten yang terbit di slot itu (WIB), periode terpilih. Sel kosong = belum ada post di slot itu.</p>`;
+
+            /* Kalender post: bulan akhir periode. */
+            const calMonth = range.to.slice(0, 7);
+            const firstDay = calMonth + '-01';
+            const daysInMonth = anDayDiff(firstDay, anAddDays(firstDay.slice(0, 8) + '01', 32).slice(0, 8) + '01');
+            const startOffset = (new Date(firstDay + 'T00:00:00Z').getUTCDay() + 6) % 7;
+            const perDay = {};
+            poolAll.forEach(r => { const d = anPostDay(r); if (d && d.slice(0, 7) === calMonth) perDay[d] = (perDay[d] || 0) + 1; });
+            let calCells = '';
+            for (let i = 0; i < startOffset; i++) calCells += '<div></div>';
+            for (let d = 1; d <= daysInMonth; d++) {
+                const day = calMonth + '-' + String(d).padStart(2, '0');
+                const n = perDay[day] || 0;
+                const inPeriod = day >= range.from && day <= range.to;
+                calCells += `<div title="${esc(anFmtDay(day))}: ${n} post" class="rounded-lg text-center py-1.5 text-[11px] ${inPeriod ? 'bg-blue-50' : 'bg-gray-50'} ${n ? 'font-extrabold text-gray-900' : 'text-gray-300'}">${d}${n ? `<span class="block text-[9px] text-blue-600 font-bold">${n} post</span>` : ''}</div>`;
+            }
+            const calHtml = `<div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400 mb-1">${dayNames.map(d => `<div>${d}</div>`).join('')}</div>
+                <div class="grid grid-cols-7 gap-1">${calCells}</div>
+                <p class="text-[11px] text-gray-400 mt-2">${esc(new Date(firstDay + 'T00:00:00Z').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }))} · biru = di dalam periode terpilih.</p>`;
+
+            /* Tabel Semua post: cari, filter format, urutkan, pagination. */
+            const formats = [...new Set(cur.map(r => r.format || r.platform))].sort();
+            const q = String(state._anPostQuery || '').toLowerCase();
+            const fmtFilter = state._anPostFormat || 'ALL';
+            const sortBy = state._anPostSort || 'views';
+            let tableRows = cur.filter(r =>
+                (fmtFilter === 'ALL' || (r.format || r.platform) === fmtFilter) &&
+                (!q || String(r.title || '').toLowerCase().includes(q) || String(r.caption || '').toLowerCase().includes(q)));
+            const erNum = r => anNum(r.views) > 0 ? anNum(r.engagement) / anNum(r.views) : 0;
+            tableRows.sort((a, b) => sortBy === 'date' ? String(b.date || '').localeCompare(String(a.date || ''))
+                : sortBy === 'er' ? erNum(b) - erNum(a)
+                : sortBy === 'engagement' ? anNum(b.engagement) - anNum(a.engagement)
+                : anNum(b.views) - anNum(a.views));
+            const pageSize = 10;
+            const pages = Math.max(1, Math.ceil(tableRows.length / pageSize));
+            const page = Math.min(state._anPostPage || 0, pages - 1);
+            const pageRows = tableRows.slice(page * pageSize, page * pageSize + pageSize);
+            state._anTablePool = pageRows;
+            const tableHtml = `
+                <div class="flex flex-wrap gap-2 mb-3">
+                    <input type="search" placeholder="Cari caption…" value="${esc(state._anPostQuery || '')}" oninput="anPostSearch(this.value)" class="apple-input" style="width:auto;flex:1;min-width:160px;padding:7px 10px;font-size:12px">
+                    <select onchange="anPostFormat(this.value)" class="apple-input" style="width:auto;padding:7px 10px;font-size:12px;font-weight:700">
+                        <option value="ALL">Semua format</option>
+                        ${formats.map(f => `<option value="${esc(f)}" ${fmtFilter === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}
+                    </select>
+                    <select onchange="anPostSort(this.value)" class="apple-input" style="width:auto;padding:7px 10px;font-size:12px;font-weight:700">
+                        <option value="views" ${sortBy === 'views' ? 'selected' : ''}>Views terbanyak</option>
+                        <option value="engagement" ${sortBy === 'engagement' ? 'selected' : ''}>Interaksi terbanyak</option>
+                        <option value="er" ${sortBy === 'er' ? 'selected' : ''}>ER tertinggi</option>
+                        <option value="date" ${sortBy === 'date' ? 'selected' : ''}>Terbaru</option>
+                    </select>
+                </div>
+                <div class="overflow-x-auto"><table class="w-full text-left text-xs">
+                    <thead class="bg-gray-50 text-gray-500 uppercase font-bold border-b border-gray-100"><tr>
+                        <th class="p-3">Konten</th><th class="p-3">Status</th><th class="p-3">Tanggal</th><th class="p-3">Views</th><th class="p-3">Interaksi</th><th class="p-3">ER</th>
+                    </tr></thead>
+                    <tbody class="divide-y divide-gray-100">
+                    ${pageRows.length ? pageRows.map((r, i) => `<tr class="hover:bg-gray-50">
+                        <td class="p-3 max-w-xs"><button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
+                        <span class="text-[10px] text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))} · ${esc(r.platform)} · ${esc(r.format || '')}</span></td>
+                        <td class="p-3">${anPrivacyBadge(r)}</td>
+                        <td class="p-3 whitespace-nowrap">${r.date ? esc(new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })) : '—'}</td>
+                        <td class="p-3 font-bold">${esc(anFmt(r.views))}</td>
+                        <td class="p-3">${esc(anFmt(r.engagement))}</td>
+                        <td class="p-3 text-green-600 font-bold">${esc(r.er || '')}</td></tr>`).join('')
+                    : '<tr><td colspan="6" class="p-6 text-center text-gray-400">Tidak ada post yang cocok di periode ini.</td></tr>'}
+                    </tbody></table></div>
+                <div class="flex items-center justify-between mt-3 text-xs">
+                    <span class="text-gray-400">${tableRows.length} post · halaman ${page + 1}/${pages}</span>
+                    <span class="flex gap-2">
+                        <button type="button" class="an-tab" ${page === 0 ? 'disabled style="opacity:.4"' : ''} onclick="anPostPage(${page - 1})">← Sebelumnya</button>
+                        <button type="button" class="an-tab" ${page >= pages - 1 ? 'disabled style="opacity:.4"' : ''} onclick="anPostPage(${page + 1})">Berikutnya →</button>
+                    </span>
+                </div>`;
+
+            el.innerHTML = `
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">${cards}</div>
+                <div class="apple-card p-5">
+                    <h4 class="font-bold text-base text-gray-900 mb-1">${esc(metrics.find(m => m.key === active).label)} per hari</h4>
+                    <p class="text-[11px] text-gray-400 mb-3">Biru = periode ini, abu = pembanding (${esc(anFmtDay(range.prevFrom))} – ${esc(anFmtDay(range.prevTo))}). Klik card metrik di atas untuk ganti seri.</p>
+                    <div class="relative h-56"><canvas id="anInsightChart"></canvas></div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-2">Asal views: konten baru vs lama</h4>
+                        <div class="flex h-4 rounded-full overflow-hidden bg-gray-100">
+                            <div style="width:${newPct}%;background:#007AFF"></div><div style="width:${100 - newPct}%;background:#D1D5DB"></div>
+                        </div>
+                        <div class="flex justify-between text-xs mt-2">
+                            <span><strong class="text-blue-600">${newPct}%</strong> konten baru (${cur.length} post · ${esc(anFmt(newViews))} views)</span>
+                            <span><strong>${100 - newPct}%</strong> konten lama (${oldPosts.length} post · ${esc(anFmt(oldViews))} views)</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-2">Komposisi views seumur hidup konten terhitung. Asal views FYP/mengikuti tidak disediakan API platform, jadi tidak ditampilkan.</p>
+                    </div>
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-1">Di balik angkanya</h4>
+                        ${behind}
+                        <p class="text-[11px] text-gray-400 mt-2">Delta vs periode pembanding. Simpan tidak disediakan API yang terhubung.</p>
+                    </div>
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-2">Rata-rata views per format</h4>
+                        ${barRows(avgBy(cur, r => r.format || r.platform))}
+                    </div>
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-2">Rata-rata views per durasi</h4>
+                        ${barRows(avgBy(cur, durBucket))}
+                        <p class="text-[11px] text-gray-400 mt-2">Durasi dari API YouTube/TikTok; konten tanpa durasi tidak dihitung.</p>
+                    </div>
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-3">Jam tayang terbaik</h4>
+                        ${heatHtml}
+                    </div>
+                    <div class="apple-card p-5">
+                        <h4 class="font-bold text-base text-gray-900 mb-3">Kalender post</h4>
+                        ${calHtml}
+                    </div>
+                </div>
+                <div class="apple-card p-5">
+                    <h4 class="font-bold text-base text-gray-900 mb-3">Semua post</h4>
+                    ${tableHtml}
+                </div>
+                <p class="text-[11px] text-gray-400 leading-relaxed">Tidak tersedia dari API platform, jadi tidak ditampilkan: demografi audiens TikTok/Threads, asal views FYP, rata-rata tonton & selesai menonton TikTok, kunjungan profil. Yang tampil hanya data API resmi akun terhubung.</p>`;
+
+            const ctx = document.getElementById('anInsightChart');
+            if (ctx && typeof Chart !== 'undefined') {
+                if (state._anInsightChart) state._anInsightChart.destroy();
+                state._anInsightChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: [
+                            { label: 'Periode ini', data: curSeries, borderColor: '#007AFF', backgroundColor: 'rgba(0,122,255,.12)', fill: true, tension: 0.3, spanGaps: true },
+                            { label: 'Pembanding', data: prevSeries, borderColor: '#9CA3AF', borderDash: [5, 4], fill: false, tension: 0.3, spanGaps: true }
+                        ]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }
+                });
             }
         }
