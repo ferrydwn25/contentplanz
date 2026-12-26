@@ -819,11 +819,14 @@ async function modeAnalytics(ctx, allConns) {
       ? {
           username: conn.username,
           brand_name: conn.brand_name,
+          conn_id: conn.conn_id || null,
           connected: false,
           followers: null,
           views: 0,
           engagement: 0,
           posts: 0,
+          retention: 0,
+          retentionEstimated: true,
         }
       : null;
     if (acct) summary.byPlatform[conn.platform].accounts.push(acct);
@@ -971,9 +974,12 @@ async function modeAnalytics(ctx, allConns) {
             });
           }
           if (realRetPcts.length) {
-            summary.byPlatform.YouTube.retention = Math.round(realRetPcts.reduce((a, b) => a + b, 0) / realRetPcts.length);
+            /* Retensi per akun = rata-rata akun INI saja (filter akun
+             * frontend); agregat platform tetap di byPlatform. */
+            const acctRetention = Math.round(realRetPcts.reduce((a, b) => a + b, 0) / realRetPcts.length);
+            summary.byPlatform.YouTube.retention = acctRetention;
             summary.byPlatform.YouTube.retentionEstimated = false;
-            if (acct) acct.retention = summary.byPlatform.YouTube.retention;
+            if (acct) { acct.retention = acctRetention; acct.retentionEstimated = false; }
           }
         } else if (chTotalViews > 0) {
           summary.totalViews += chTotalViews;
@@ -1406,6 +1412,16 @@ async function modeAnalytics(ctx, allConns) {
     );
   }
 
+  /* Agregat retensi platform dari retensi per akun (tertimbang konten),
+   * bukan nilai akun terakhir yang selesai diproses. */
+  for (const info of Object.values(summary.byPlatform)) {
+    const withRet = (info.accounts || []).filter((a) => a.retention > 0);
+    if (withRet.length) {
+      const w = withRet.reduce((n, a) => n + Math.max(1, a.posts || 0), 0);
+      info.retention = Math.round(withRet.reduce((n, a) => n + a.retention * Math.max(1, a.posts || 0), 0) / w);
+      info.retentionEstimated = withRet.some((a) => a.retentionEstimated !== false);
+    }
+  }
   const totalEng = summary.totalLikes + summary.totalComments + summary.totalShares;
   summary.avgEngagementRate =
     summary.totalViews > 0

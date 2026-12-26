@@ -838,6 +838,19 @@
                     <button type="button" id="an-tab-Threads" onclick="setAnalyticsPlatform('Threads')" class="an-tab">Threads</button>
                 </div>
 
+                <!-- Filter akun (27 Des 2026): brand bisa punya >1 akun per
+                     platform (mis. Babol 2 akun YouTube) — default Semua akun
+                     (angka total), pilih satu akun untuk menyaring KPI, grafik
+                     followers, Top/Bottom 10, dan tabel. Opsi diisi
+                     js/analytics.js dari akun terhubung cakupan brand/platform. -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <label for="an-account-filter" class="text-xs font-bold text-gray-700">Akun</label>
+                    <select id="an-account-filter" onchange="setAnalyticsAccount(this.value)" class="apple-input" style="width:auto;max-width:100%;padding:7px 10px;font-size:12px;font-weight:700">
+                        <option value="ALL">Semua akun</option>
+                    </select>
+                    <span id="an-account-filter-note" class="text-[11px] text-gray-400"></span>
+                </div>
+
                 <!-- Ringkasan gabungan ("Semua") — isi lama, id dipertahankan. -->
                 <div id="an-overview" class="space-y-6">
                 <div class="grid grid-cols-2 md:grid-cols-5 gap-4">

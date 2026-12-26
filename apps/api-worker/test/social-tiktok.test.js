@@ -85,7 +85,7 @@ test("TikTok scope stats ditolak: tetap connected, metrik tidak tersedia", async
   assert.equal(tt.viewsAvailable, false);
   assert.match(tt.metricsNote, /user\.info\.stats/);
   assert.deepEqual(tt.accounts, [
-    { username: "dailymind", brand_name: "Clipper Indo", connected: true, followers: null, views: 0, engagement: 0, posts: 0 },
+    { username: "dailymind", brand_name: "Clipper Indo", conn_id: "tt1", connected: true, followers: null, views: 0, engagement: 0, posts: 0, retention: 0, retentionEstimated: true },
   ]);
   assert.match(tt.metricsNote, /dihubungkan ulang/);
   assert.ok(
@@ -105,7 +105,7 @@ test("TikTok token benar-benar ditolak: connected false + warning", async () => 
   const tt = body.summary.byPlatform.TikTok;
   assert.equal(tt.connected, false);
   assert.deepEqual(tt.accounts, [
-    { username: "dailymind", brand_name: "Clipper Indo", connected: false, followers: null, views: 0, engagement: 0, posts: 0 },
+    { username: "dailymind", brand_name: "Clipper Indo", conn_id: "tt1", connected: false, followers: null, views: 0, engagement: 0, posts: 0, retention: 0, retentionEstimated: true },
   ]);
   assert.ok(body.summary.insights.some((i) => i.includes("token invalid")));
 });
@@ -164,6 +164,6 @@ test("TikTok token baru: stats + video.list ditarik ke analitik", async () => {
   assert.equal(tt.posts, 2);
   assert.equal(tt.metricsNote, "");
   assert.deepEqual(tt.accounts, [
-    { username: "dailymind", brand_name: "Clipper Indo", connected: true, followers: 1234, views: 1500, engagement: 81, posts: 2 },
+    { username: "dailymind", brand_name: "Clipper Indo", conn_id: "tt1", connected: true, followers: 1234, views: 1500, engagement: 81, posts: 2, retention: 0, retentionEstimated: true },
   ]);
 });

@@ -67,6 +67,101 @@
             renderAnalyticsDashboard();
         }
 
+        /* =====================================================================
+         * FILTER AKUN (Ferry 27 Des 2026): satu brand bisa punya >1 akun per
+         * platform (Babol: 2 akun YouTube) dan angka total semua akun tidak
+         * bisa dibaca per akun. Default 'ALL' = semua akun (perilaku lama);
+         * memilih satu akun menyaring KPI, kartu platform, grafik, insight,
+         * Top/Bottom 10, tabel, dan grafik followers — di ringkasan maupun
+         * sub-page platform. Kunci akun = platform|brand|username ternormalisasi,
+         * sama di byPlatform.accounts, topPosts, koneksi, dan snapshot
+         * accountMetrics (username hasil join bootstrap). Baris tanpa
+         * username tidak lolos saat filter aktif (ketat, seperti anSheetRows).
+         * ===================================================================== */
+        function anNormUser(u) { return String(u || '').replace(/^@/, '').trim().toLowerCase(); }
+        function anAccountKey(platform, brand, username) {
+            return [platform, brand, anNormUser(username)].map(x => String(x || '').trim().toLowerCase()).join('|');
+        }
+        function anRowAccountKey(r) {
+            return anAccountKey(r.platform, r.brand || r.brand_name, r.username);
+        }
+        /* Semua akun dalam cakupan brand aktif (+ platform bila sub-page):
+         * dari liveAnalytics.byPlatform[p].accounts, fallback koneksi. */
+        function anAccountsInScope(s, platform) {
+            const plats = platform && platform !== AN_ALL ? [platform] : AN_PLATFORMS;
+            const out = [];
+            const seen = {};
+            plats.forEach(p => {
+                const info = (s && s.byPlatform && s.byPlatform[p]) || {};
+                let list = (info.accounts && info.accounts.length) ? info.accounts : null;
+                if (!list) {
+                    list = anConnectionsFor(p).map(c => ({
+                        username: c.username, brand_name: c.brand_name, conn_id: c.conn_id,
+                        connected: anConnIsConnected(c), followers: null, views: 0, engagement: 0, posts: 0
+                    }));
+                }
+                list.forEach(a => {
+                    if (!a.username) return;
+                    const key = anAccountKey(p, a.brand_name, a.username);
+                    if (seen[key]) return;
+                    seen[key] = true;
+                    out.push(Object.assign({}, a, { platform: p, key: key }));
+                });
+            });
+            return out;
+        }
+        /* Akun terpilih yang valid untuk cakupan sekarang; pilihan yang
+         * sudah di luar cakupan (ganti platform/brand) kembali ke Semua. */
+        function anSelectedAccount(s, platform) {
+            const key = state.analyticsAccount;
+            if (!key || key === AN_ALL) return null;
+            return anAccountsInScope(s, platform).find(a => a.key === key) || null;
+        }
+        function setAnalyticsAccount(key) {
+            state.analyticsAccount = key || AN_ALL;
+            renderAnalyticsDashboard();
+        }
+        /* Isi dropdown filter + validasi pilihan terhadap cakupan. */
+        function anRenderAccountFilter(s, platform) {
+            const sel = document.getElementById('an-account-filter');
+            const accounts = anAccountsInScope(s, platform);
+            const selected = anSelectedAccount(s, platform);
+            if (!selected) state.analyticsAccount = AN_ALL;
+            if (sel) {
+                const label = a => (platform === AN_ALL ? a.platform + ' · ' : '') + '@' + String(a.username).replace(/^@/, '')
+                    + (state.activeBrand === 'ALL' || !state.activeBrand ? ' · ' + (a.brand_name || '') : '');
+                sel.innerHTML = `<option value="ALL">Semua akun (${accounts.length})</option>`
+                    + accounts.map(a => `<option value="${esc(a.key)}">${esc(label(a))}</option>`).join('');
+                sel.value = selected ? selected.key : AN_ALL;
+                sel.disabled = accounts.length < 2;
+            }
+            const note = document.getElementById('an-account-filter-note');
+            if (note) {
+                note.innerText = selected
+                    ? 'Menampilkan @' + String(selected.username).replace(/^@/, '') + ' saja — KPI, grafik, Top/Bottom 10 & tabel tersaring akun ini.'
+                    : accounts.length > 1
+                    ? 'Angka di bawah total ' + accounts.length + ' akun — pilih satu akun untuk melihatnya sendiri.'
+                    : '';
+            }
+            return selected;
+        }
+        function anFilterPosts(posts, selected) {
+            if (!selected) return posts || [];
+            return (posts || []).filter(r => anRowAccountKey(r) === selected.key);
+        }
+        /* Retensi satu akun: dari acct backend bila ada, selain itu rata-rata
+         * retensi konten akun itu di pool topPosts (label estimasi mengikuti
+         * barisnya). Null bila memang tidak ada datanya. */
+        function anAccountRetention(acct, posts) {
+            if (acct && acct.retention) return { value: acct.retention, estimated: acct.retentionEstimated !== false };
+            const vals = (posts || []).map(r => parseFloat(r.retention)).filter(v => Number.isFinite(v) && v > 0);
+            if (!vals.length) return null;
+            return {
+                value: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length),
+                estimated: (posts || []).some(r => r.retentionEstimated !== false)
+            };
+        }
+
         /* SEMUA koneksi platform ini dalam cakupan brand aktif.
          * Mode Semua Brand = semua akun terhubung, bukan satu. */
         function anConnectionsFor(platform) {
@@ -111,14 +206,23 @@
          * Field lain (tanggal, content_id, judul) dibaca defensif — bila
          * header-nya tidak ada di Sheet, nilainya undefined dan pemakai
          * fungsi ini menampilkan empty state / '-' (bukan angka karangan). */
-        function anSheetRows(sheetRows, platform) {
+        function anSheetRows(sheetRows, platform, selected) {
             /* Ketat: baris tanpa platform/brand TIDAK lolos filter.
                Dulu baris kosong dianggap cocok semua, sehingga snapshot
                account_metrics (yang tidak membawa brand/platform)
-               tercampur antar akun di semua brand/platform. */
+               tercampur antar akun di semua brand/platform.
+               Filter akun aktif: baris harus username akun itu (snapshot
+               accountMetrics membawa username hasil join bootstrap;
+               account_id oauth_<conn_id> juga diterima). Baris tanpa
+               username (mis. content_metrics lama) tidak lolos. */
             return (sheetRows || []).filter(r => {
                 if (platform && String(r.platform || '') !== platform) return false;
                 if (state.activeBrand && state.activeBrand !== 'ALL' && String(r.brand_name || '') !== String(state.activeBrand)) return false;
+                if (selected) {
+                    const byUser = r.username && anAccountKey(r.platform || platform, r.brand_name, r.username) === selected.key;
+                    const byConn = selected.conn_id && String(r.account_id || '') === 'oauth_' + selected.conn_id;
+                    if (!byUser && !byConn) return false;
+                }
                 return true;
             });
         }
@@ -134,8 +238,8 @@
         /* Deret followers per tanggal dari ACCOUNT_METRICS (snapshot yang
          * pernah tersimpan). Tanpa field tanggal -> null (empty state).
          * Mengembalikan [{ label, followers }] terurut tanggal, max 14 titik. */
-        function anFollowerSeries(platform) {
-            const rows = anSheetRows(state.accountMetrics, platform).filter(r => anNum(r.followers) > 0 || r.followers === 0);
+        function anFollowerSeries(platform, selected) {
+            const rows = anSheetRows(state.accountMetrics, platform, selected).filter(r => anNum(r.followers) > 0 || r.followers === 0);
             const dateField = anDateFieldOf(rows);
             if (!dateField || rows.length === 0) return { series: [], dateField: dateField };
             /* Jumlah SEMUA akun per tanggal (mode Semua Brand):
@@ -171,13 +275,13 @@
          *    per konten — dicocokkan lewat content_id, lalu lewat judul.
          * Bila tidak ada data di kedua sumber -> array kosong (empty state).
          * Kolom likes/komentar menampilkan '-' bila sumbernya tidak punya. */
-        function anPlatformTopRows(platform) {
+        function anPlatformTopRows(platform, selected) {
             const s = state.liveAnalytics || {};
-            const live = (s.topPosts || []).filter(r => String(r.platform) === platform);
+            const live = anFilterPosts((s.topPosts || []).filter(r => String(r.platform) === platform), selected);
             const byId = {};
             const byTitle = {};
-            const sheetMetrics = anSheetRows(state.contentMetrics, platform);
-            const contents = anSheetRows(state.contents, platform);
+            const sheetMetrics = anSheetRows(state.contentMetrics, platform, selected);
+            const contents = anSheetRows(state.contents, platform, selected);
             const contentById = {};
             contents.forEach(c => { if (c.content_id) contentById[String(c.content_id)] = c; });
             sheetMetrics.forEach(m => {
@@ -198,8 +302,12 @@
 
             const rows = live.map(r => {
                 const match = byTitle[String(r.title || '').trim().toLowerCase()] || null;
-                const likes = match && match.likes !== null ? match.likes : null;
-                const comments = match && match.comments !== null ? match.comments : null;
+                /* Likes/komentar live dari social-sync didahulukan (sudah
+                 * per akun); Sheet hanya cadangan. */
+                const likes = r.likes !== null && r.likes !== undefined ? anNum(r.likes)
+                    : match && match.likes !== null ? match.likes : null;
+                const comments = r.comments !== null && r.comments !== undefined ? anNum(r.comments)
+                    : match && match.comments !== null ? match.comments : null;
                 const engagement = anNum(r.engagement);
                 return {
                     title: (r.username ? '@' + String(r.username).replace(/^@/, '') + ' · ' : '') + (r.title || ''),
@@ -318,17 +426,29 @@
             const platform = anGetPlatform();
             if (overview) overview.classList.toggle('hidden', platform !== AN_ALL);
             if (detail) detail.classList.toggle('hidden', platform === AN_ALL);
+            const selected = anRenderAccountFilter(s, platform);
             if (platform !== AN_ALL) {
-                renderPlatformDetail(platform, s);
+                renderPlatformDetail(platform, s, selected);
                 return; /* sub-page detail menggantikan ringkasan */
             }
 
-            const totalEng = (s.totalLikes || 0) + (s.totalComments || 0) + (s.totalShares || 0);
-            document.getElementById('an-followers').innerText = (s.totalFollowers || 0).toLocaleString();
-            document.getElementById('an-views').innerText = (s.totalViews || 0).toLocaleString();
-            document.getElementById('an-eng').innerText = totalEng.toLocaleString();
-            document.getElementById('an-er').innerText = `${s.avgEngagementRate}%`;
-            document.getElementById('an-retention').innerText = `${s.avgRetentionScore}%`;
+            const filteredPosts = anFilterPosts(s.topPosts || [], selected);
+            if (selected) {
+                /* KPI satu akun dari byPlatform.accounts + pool kontennya. */
+                const ret = anAccountRetention(selected, filteredPosts);
+                document.getElementById('an-followers').innerText = selected.followers === null || selected.followers === undefined ? '—' : anFmt(selected.followers);
+                document.getElementById('an-views').innerText = anFmt(selected.views);
+                document.getElementById('an-eng').innerText = anFmt(selected.engagement);
+                document.getElementById('an-er').innerText = anPct(selected.engagement, selected.views) + '%';
+                document.getElementById('an-retention').innerText = ret ? ret.value + '%' : '-';
+            } else {
+                const totalEng = (s.totalLikes || 0) + (s.totalComments || 0) + (s.totalShares || 0);
+                document.getElementById('an-followers').innerText = (s.totalFollowers || 0).toLocaleString();
+                document.getElementById('an-views').innerText = (s.totalViews || 0).toLocaleString();
+                document.getElementById('an-eng').innerText = totalEng.toLocaleString();
+                document.getElementById('an-er').innerText = `${s.avgEngagementRate}%`;
+                document.getElementById('an-retention').innerText = `${s.avgRetentionScore}%`;
+            }
 
             const pContainer = document.getElementById('an-platform-cards');
             if (pContainer) {
@@ -338,15 +458,23 @@
                     const accCount = (info.accounts && info.accounts.length) || anConnectionsFor(p).length;
                     const connOk = anConnIsConnected(anConnectionFor(p));
                     const live = info.connected || connOk;
+                    /* Filter akun: kartu platform akun terpilih menampilkan
+                     * angka akun itu; platform lain di luar filter ("—"). */
+                    const inFilter = !selected || selected.platform === p;
+                    const src = selected && inFilter ? selected : info;
+                    const ret = selected && inFilter ? anAccountRetention(selected, filteredPosts) : null;
+                    const retentionTxt = selected
+                        ? (inFilter && ret ? ret.value + '%' : '-')
+                        : (info.retention ? info.retention + '%' : '-');
                     /* Metrik yang scope-nya belum disetujui tampil "—",
                      * bukan 0 seolah data asli. */
-                    const follTxt = info.followersAvailable === false ? '—' : (info.followers || 0).toLocaleString();
-                    const viewsTxt = info.viewsAvailable === false ? '—' : (info.views || 0).toLocaleString();
-                    const engTxt = info.viewsAvailable === false ? '—' : (info.engagement || 0).toLocaleString();
+                    const follTxt = !inFilter || info.followersAvailable === false || src.followers === null || src.followers === undefined ? '—' : anFmt(src.followers);
+                    const viewsTxt = !inFilter || info.viewsAvailable === false ? '—' : anFmt(src.views);
+                    const engTxt = !inFilter || info.viewsAvailable === false ? '—' : anFmt(src.engagement);
                     pContainer.innerHTML += `
-                        <div class="apple-card p-5 space-y-2">
+                        <div class="apple-card p-5 space-y-2" ${selected && !inFilter ? 'style="opacity:.55"' : ''}>
                             <div class="flex justify-between items-center">
-                                <span class="font-extrabold text-sm text-gray-900">${p}${accCount > 1 ? ` <span class="text-[10px] font-bold text-gray-400">${accCount} akun · total</span>` : ''}</span>
+                                <span class="font-extrabold text-sm text-gray-900">${p}${selected && inFilter ? ` <span class="text-[10px] font-bold text-gray-400">@${esc(String(selected.username).replace(/^@/, ''))}</span>` : accCount > 1 ? ` <span class="text-[10px] font-bold text-gray-400">${accCount} akun · total</span>` : ''}</span>
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${live ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">
                                     ${info.connected ? 'API Live' : connOk ? 'Terhubung' : 'Offline'}
                                 </span>
@@ -355,9 +483,9 @@
                                 <div><span class="text-gray-400 block text-[10px]">Followers</span><strong>${follTxt}</strong></div>
                                 <div><span class="text-gray-400 block text-[10px]">Views/Reach</span><strong>${viewsTxt}</strong></div>
                                 <div><span class="text-gray-400 block text-[10px]">Interaksi</span><strong>${engTxt}</strong></div>
-                                <div><span class="text-gray-400 block text-[10px]">Retensi</span><strong class="text-indigo-600">${info.retention ? info.retention + '%' : '-'}</strong></div>
+                                <div><span class="text-gray-400 block text-[10px]">Retensi</span><strong class="text-indigo-600">${retentionTxt}</strong></div>
                             </div>
-                            ${info.metricsNote ? `<p class="text-[10px] text-gray-400 leading-relaxed pt-1">${esc(info.metricsNote)}</p>` : ''}
+                            ${selected && !inFilter ? '<p class="text-[10px] text-gray-400 leading-relaxed pt-1">Di luar filter akun.</p>' : info.metricsNote ? `<p class="text-[10px] text-gray-400 leading-relaxed pt-1">${esc(info.metricsNote)}</p>` : ''}
                         </div>
                     `;
                 });
@@ -365,16 +493,27 @@
 
             const insContainer = document.getElementById('an-insights-list');
             if (insContainer) {
-                insContainer.innerHTML = (s.insights || []).map(txt => `
+                let insights = s.insights || [];
+                if (selected) {
+                    /* Insight akun terpilih: peringatan yang menyebut akun
+                     * itu + konten tertinggi akun itu dari pool tersaring. */
+                    const uname = String(selected.username || '');
+                    insights = insights.filter(txt => uname && txt.indexOf(uname) !== -1);
+                    const top = filteredPosts.slice().sort((a, b) => anNum(b.views) - anNum(a.views))[0];
+                    if (top) insights.push(`Konten performa tertinggi @${uname.replace(/^@/, '')}: "${top.title}" di ${top.platform} (${anFmt(top.views)} views, ER ${top.er}).`);
+                    if (!insights.length) insights = ['Belum ada insight khusus @' + uname.replace(/^@/, '') + ' — klik Tarik Data API Terbaru.'];
+                }
+                insContainer.innerHTML = insights.map(txt => `
                     <div class="p-3 rounded-xl bg-gray-50 border border-gray-100 leading-relaxed">${esc(txt)}</div>
                 `).join('');
             }
 
             const tbody = document.getElementById('an-top-posts-body');
             if (tbody) {
-                tbody.innerHTML = (s.topPosts || []).length === 0
-                    ? `<tr><td colspan="6" class="p-6 text-center text-gray-400">Belum ada data performa konten dari API.</td></tr>`
-                    : s.topPosts.slice(0, 10).map(row => `
+                const tableRows = filteredPosts.slice().sort((a, b) => anNum(b.views) - anNum(a.views)).slice(0, 10);
+                tbody.innerHTML = tableRows.length === 0
+                    ? `<tr><td colspan="6" class="p-6 text-center text-gray-400">${selected ? 'Belum ada data performa konten akun ini dari API.' : 'Belum ada data performa konten dari API.'}</td></tr>`
+                    : tableRows.map(row => `
                         <tr class="hover:bg-gray-50">
                             <td class="p-4 font-bold">${esc(row.platform)}</td>
                             <td class="p-4 font-medium text-gray-900 max-w-xs truncate">${esc(row.title)}</td>
@@ -386,7 +525,7 @@
                     `).join('');
             }
 
-            renderTopBottom('an-topbottom', s.topPosts || []);
+            renderTopBottom('an-topbottom', filteredPosts);
 
             const ctx = document.getElementById('anPlatformChart');
             if (ctx && typeof Chart !== 'undefined') {
@@ -399,13 +538,13 @@
                         datasets: [
                             {
                                 label: 'Views / Reach',
-                                data: labels.map(l => s.byPlatform[l]?.views || 0),
+                                data: labels.map(l => selected ? (selected.platform === l ? anNum(selected.views) : 0) : (s.byPlatform[l]?.views || 0)),
                                 backgroundColor: '#007AFF',
                                 borderRadius: 6
                             },
                             {
                                 label: 'Interaksi',
-                                data: labels.map(l => s.byPlatform[l]?.engagement || 0),
+                                data: labels.map(l => selected ? (selected.platform === l ? anNum(selected.engagement) : 0) : (s.byPlatform[l]?.engagement || 0)),
                                 backgroundColor: '#10B981',
                                 borderRadius: 6
                             }
@@ -424,28 +563,29 @@
          * tiap seksi menampilkan empty state — bukan nol yang menyesatkan
          * dan bukan angka contoh.
          * ===================================================================== */
-        function renderPlatformDetail(platform, s) {
+        function renderPlatformDetail(platform, s, selected) {
             const info = (s.byPlatform && s.byPlatform[platform]) || { followers: 0, views: 0, engagement: 0, retention: 0, posts: 0, connected: false };
             const conns = anConnectionsFor(platform);
             const conn = anConnectionFor(platform);
             const username = conn ? (conn.username || conn.account_name || '') : '';
-            const accounts = (info.accounts && info.accounts.length)
-                ? info.accounts
-                : conns.map(c => ({ username: c.username, brand_name: c.brand_name, connected: anConnIsConnected(c), followers: null, views: 0, engagement: 0, posts: 0 }));
+            const accounts = anAccountsInScope(s, platform);
             const multi = accounts.length > 1;
+            const filteredPosts = anFilterPosts((s.topPosts || []).filter(r => String(r.platform) === platform), selected);
 
             const titleEl = document.getElementById('an-detail-title');
             if (titleEl) titleEl.innerText = platform;
             const accEl = document.getElementById('an-detail-account');
             if (accEl) {
-                accEl.innerText = multi
-                    ? accounts.length + ' akun terhubung' + (state.activeBrand === 'ALL' || !state.activeBrand ? ' · Semua Brand' : ' · ' + state.activeBrand) + ' — angka di bawah total semua akun'
+                accEl.innerText = selected
+                    ? '@' + String(selected.username).replace(/^@/, '') + ' · ' + (selected.brand_name || '') + ' — filter akun aktif, angka di bawah akun ini saja'
+                    : multi
+                    ? accounts.length + ' akun terhubung' + (state.activeBrand === 'ALL' || !state.activeBrand ? ' · Semua Brand' : ' · ' + state.activeBrand) + ' — angka di bawah total semua akun, pilih akun di filter untuk melihatnya sendiri'
                     : conn
                     ? (username ? '@' + username.replace(/^@/, '') + ' · ' : '') + (conn.brand_name || '')
                     : 'Akun belum terhubung';
             }
             const badgeEl = document.getElementById('an-detail-badge');
-            const connOk = anConnIsConnected(conn);
+            const connOk = selected ? !!selected.connected : anConnIsConnected(conn);
             if (badgeEl) {
                 /* Status dari koneksi, bukan ketersediaan metrik: akun
                  * Connected yang metriknya tidak bisa ditarik (scope
@@ -470,14 +610,18 @@
              * disetujui tampil "—" + catatan di atas, bukan 0. */
             const follNA = info.followersAvailable === false;
             const viewsNA = info.viewsAvailable === false;
-            const tot = multi ? 'Total ' : '';
+            const src = selected || info;
+            const tot = multi && !selected ? 'Total ' : '';
+            const ret = selected ? anAccountRetention(selected, filteredPosts) : null;
+            const retEstimated = selected ? (!ret || ret.estimated) : info.retentionEstimated !== false;
+            const retValue = selected ? (ret ? ret.value : 0) : info.retention;
             const kpis = [
-                { label: tot + 'Followers', value: follNA ? '—' : anFmt(info.followers), cls: '' },
-                { label: tot + 'Views / Reach', value: viewsNA ? '—' : anFmt(info.views), cls: 'text-blue-600' },
-                { label: tot + 'Interaksi', value: viewsNA ? '—' : anFmt(info.engagement), cls: 'text-purple-600' },
-                { label: 'Engagement Rate', value: viewsNA ? '—' : anPct(info.engagement, info.views) + '%', cls: 'text-green-600' },
-                { label: platform === 'YouTube' && info.retentionEstimated === false ? 'Retensi asli (avg % ditonton)' : 'Est. Retensi', value: info.retention ? info.retention + '%' : '-', cls: 'text-indigo-600' },
-                { label: 'Konten terhitung', value: viewsNA ? '—' : anFmt(info.posts), cls: '' }
+                { label: tot + 'Followers', value: follNA || src.followers === null || src.followers === undefined ? '—' : anFmt(src.followers), cls: '' },
+                { label: tot + 'Views / Reach', value: viewsNA ? '—' : anFmt(src.views), cls: 'text-blue-600' },
+                { label: tot + 'Interaksi', value: viewsNA ? '—' : anFmt(src.engagement), cls: 'text-purple-600' },
+                { label: 'Engagement Rate', value: viewsNA ? '—' : anPct(src.engagement, src.views) + '%', cls: 'text-green-600' },
+                { label: platform === 'YouTube' && !retEstimated ? 'Retensi asli (avg % ditonton)' : 'Est. Retensi', value: retValue ? retValue + '%' : '-', cls: 'text-indigo-600' },
+                { label: 'Konten terhitung', value: viewsNA ? '—' : anFmt(src.posts), cls: '' }
             ];
             const kpiEl = document.getElementById('an-detail-kpis');
             if (kpiEl) {
@@ -493,10 +637,10 @@
             const accListEl = document.getElementById('an-detail-accounts');
             if (accListEl) {
                 accListEl.innerHTML = accounts.length === 0 ? '' : `
-                    <h4 class="font-bold text-base text-gray-900 mb-3">Akun Terhubung (${accounts.length})</h4>
+                    <h4 class="font-bold text-base text-gray-900 mb-3">Akun Terhubung (${accounts.length})${accounts.length > 1 ? ' <span class="text-[11px] font-bold text-gray-400">klik kartu untuk filter akun ini</span>' : ''}</h4>
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     ${accounts.map(a => `
-                        <div class="apple-card p-4 space-y-2">
+                        <div class="apple-card p-4 space-y-2" onclick="setAnalyticsAccount('${esc(selected && selected.key === a.key ? 'ALL' : a.key)}')" title="${selected && selected.key === a.key ? 'Klik untuk kembali ke semua akun' : 'Filter akun ini'}" style="cursor:pointer;${selected && selected.key === a.key ? 'outline:2px solid #007AFF;outline-offset:-2px' : selected ? 'opacity:.6' : ''}">
                             <div class="flex justify-between items-center gap-2">
                                 <span class="font-extrabold text-sm text-gray-900 truncate">@${esc(String(a.username || '').replace(/^@/, ''))}</span>
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${a.connected ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}">${a.connected ? 'Terhubung' : 'Offline'}</span>
@@ -513,28 +657,30 @@
 
             /* (2) Pertumbuhan followers — grafik batang div/CSS dari
              * ACCOUNT_METRICS. Satu-satunya sumber deret waktu yang ada. */
-            renderFollowerGrowth(platform);
+            renderFollowerGrowth(platform, selected);
 
             /* (3) Top/Bottom + tabel konten teratas platform itu. */
-            renderTopBottom('an-detail-topbottom', (s.topPosts || []).filter(r => String(r.platform) === platform));
-            renderPlatformTopTable(platform);
+            renderTopBottom('an-detail-topbottom', filteredPosts);
+            renderPlatformTopTable(platform, selected);
 
             /* (4) Demografi — kartu hanya tampil bila datanya nyata ada. */
             renderPlatformDemographics(platform);
         }
 
-        function renderFollowerGrowth(platform) {
+        function renderFollowerGrowth(platform, selected) {
             const wrap = document.getElementById('an-growth-chart');
             const note = document.getElementById('an-growth-note');
             if (!wrap) return;
             const hasSheet = (state.accountMetrics || []).length > 0;
-            const { series } = anFollowerSeries(platform);
+            const { series } = anFollowerSeries(platform, selected);
             if (series.length < 2) {
                 const why = !hasSheet
                     ? 'Belum ada snapshot followers tersimpan di database, jadi belum ada deret waktu untuk digambar.'
+                    : selected
+                    ? 'Belum cukup snapshot followers @' + String(selected.username).replace(/^@/, '') + ' (butuh minimal 2 hari snapshot akun ini; snapshot tersimpan tiap kali data API ditarik).'
                     : 'Belum cukup snapshot followers untuk brand/platform ini (butuh minimal 2 hari snapshot; snapshot tersimpan tiap kali data API ditarik).';
                 wrap.innerHTML = `<div class="an-empty">${esc(why)}</div>`;
-                if (note) note.innerText = 'Sumber: snapshot followers akun ini di database ContentPlanz.';
+                if (note) note.innerText = 'Sumber: snapshot followers ' + (selected ? '@' + String(selected.username).replace(/^@/, '') : 'akun ini') + ' di database ContentPlanz.';
                 return;
             }
             const max = Math.max.apply(null, series.map(p => p.followers));
@@ -553,14 +699,14 @@
                 </div>`;
             if (note) {
                 const sign = delta > 0 ? '+' : '';
-                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: snapshot followers akun ini di database ContentPlanz, ${series.length} hari.`;
+                note.innerText = `Perubahan ${series[0].label} → ${series[series.length - 1].label}: ${sign}${anFmt(delta)} followers. Sumber: snapshot followers ${selected ? '@' + String(selected.username).replace(/^@/, '') : 'akun ini'} di database ContentPlanz, ${series.length} hari.`;
             }
         }
 
-        function renderPlatformTopTable(platform) {
+        function renderPlatformTopTable(platform, selected) {
             const tbody = document.getElementById('an-detail-top-body');
             if (!tbody) return;
-            const rows = anPlatformTopRows(platform);
+            const rows = anPlatformTopRows(platform, selected);
             const note = document.getElementById('an-detail-top-note');
             if (rows.length === 0) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-gray-400">Belum ada data performa konten untuk ${esc(platform)} — hubungkan akun ${esc(platform)} lalu klik "Tarik Data API Terbaru".</td></tr>`;
