@@ -25,3 +25,14 @@ test("ytAnalyticsUrl channel + filters", () => {
   assert.match(u, /youtubeanalytics\.googleapis\.com\/v2\/reports/);
   assert.match(u, /channel%3D%3DUCx/);
 });
+import { contentPrivacy } from "../src/actions/social.js";
+test("contentPrivacy apa adanya per platform", () => {
+  assert.equal(contentPrivacy("YouTube", { status: { privacyStatus: "private" } }).privacy, "private");
+  assert.equal(contentPrivacy("YouTube", { status: { privacyStatus: "unlisted" } }).privacy, "unlisted");
+  assert.equal(contentPrivacy("YouTube", { status: { privacyStatus: "private", publishAt: "2999-01-01T00:00:00Z" } }).privacy, "scheduled");
+  assert.equal(contentPrivacy("YouTube", {}).privacy, null);
+  assert.equal(contentPrivacy("TikTok", { privacy_level: "SELF_ONLY" }).privacy, "private");
+  assert.equal(contentPrivacy("TikTok", {}).privacy, "public");
+  assert.equal(contentPrivacy("Instagram", {}).privacy, null);
+  assert.equal(contentPrivacy("Threads", {}).privacy, null);
+});

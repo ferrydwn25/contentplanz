@@ -383,7 +383,7 @@ async function modeFeeds(ctx, allConns, platform) {
         }
         if (videoIds.length > 0) {
           const vRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${videoIds.join(",")}`,
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,status&id=${videoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
           const vJson = await vRes.json().catch(() => ({}));
@@ -658,6 +658,37 @@ export function swipeAwayFromCurve(rows, durationSec) {
   const stayed = Math.min(100, Math.max(0, best.ratio * 100));
   return { stayedPct: Math.round(stayed * 10) / 10, swipeAwayPct: Math.round((100 - stayed) * 10) / 10, atRatio: best.x };
 }
+/* Status privasi konten apa adanya dari API resmi:
+ * - YouTube: status.privacyStatus (public/unlisted/private) +
+ *   status.publishAt masa depan = terjadwal.
+ * - TikTok: privacy_level bila API mengembalikannya; bila tidak,
+ *   video.list memang hanya mengembalikan video publik (dokumen
+ *   Display API), jadi publik dengan catatan sumbernya.
+ * - Instagram/Threads: Graph API tidak menyediakan field privasi
+ *   per media/post, jadi null = tidak diketahui, jangan dikarang. */
+export function contentPrivacy(platform, raw = {}) {
+  if (platform === "YouTube") {
+    const st = raw.status || {};
+    if (st.publishAt && Date.parse(st.publishAt) > Date.now())
+      return { privacy: "scheduled", privacyNote: `Terjadwal terbit ${st.publishAt} (YouTube status.publishAt).` };
+    const v = String(st.privacyStatus || "").toLowerCase();
+    return ["public", "unlisted", "private"].includes(v)
+      ? { privacy: v, privacyNote: "Dari YouTube status.privacyStatus." }
+      : { privacy: null, privacyNote: "YouTube tidak mengembalikan privacyStatus untuk video ini." };
+  }
+  if (platform === "TikTok") {
+    const map = { PUBLIC_TO_EVERYONE: "public", MUTUAL_FOLLOW_FRIENDS: "friends", FOLLOWER_OF_CREATOR: "followers", SELF_ONLY: "private" };
+    const v = map[String(raw.privacy_level || "").toUpperCase()];
+    return v
+      ? { privacy: v, privacyNote: "Dari TikTok privacy_level." }
+      : { privacy: "public", privacyNote: "TikTok video.list hanya mengembalikan video publik; privacy_level tidak disediakan Display API." };
+  }
+  if (platform === "Instagram")
+    return { privacy: null, privacyNote: "Media ini terbit di akun, tetapi Instagram Graph API tidak menyediakan status privasi per media." };
+  if (platform === "Threads")
+    return { privacy: null, privacyNote: "Post ini terbit di akun, tetapi Threads API tidak menyediakan status privasi per post." };
+  return { privacy: null, privacyNote: "Status privasi tidak tersedia dari API platform." };
+}
 async function modeYouTubeRetention(ctx, allConns, params) {
   const videoId = String(params.videoId || "").trim();
   if (!/^[\w-]{6,20}$/.test(videoId)) return { success: false, error: "videoId tidak valid" };
@@ -763,7 +794,7 @@ async function modeAnalytics(ctx, allConns) {
         const allVideoIds = [...new Set([...videoIdsByConn.values()].flat())].slice(0, 50);
         if (allVideoIds.length) {
           const vRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${allVideoIds.join(",")}`,
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,status&id=${allVideoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${batchToken}` } }
           );
           const vJson = await vRes.json().catch(() => ({}));
@@ -849,7 +880,7 @@ async function modeAnalytics(ctx, allConns) {
           ids = ytPre.videos.map((v) => v.id);
         } else if (uploadsId) {
           const plRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=15`,
+            `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=25`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
           const plJson = await plRes.json().catch(() => ({}));
@@ -861,7 +892,7 @@ async function modeAnalytics(ctx, allConns) {
           let vItems = ytPre ? ytPre.videos : null;
           if (!vItems) {
             const vRes = await fetchWithTimeout(
-              `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${ids.join(",")}`,
+              `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails,status&id=${ids.join(",")}`,
               { headers: { Authorization: `Bearer ${token}` } }
             );
             const vJson = await vRes.json().catch(() => ({}));
@@ -919,6 +950,7 @@ async function modeAnalytics(ctx, allConns) {
               format: durationSec && durationSec <= 180 ? "Shorts" : "Video",
               videoId: v.id,
               durationSec,
+              ...contentPrivacy("YouTube", v),
               views,
               engagement: eng,
               er: er.toFixed(2) + "%",
@@ -977,7 +1009,7 @@ async function modeAnalytics(ctx, allConns) {
           ),
           fetchWithTimeout(
             `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media` +
-              "?fields=id,caption,like_count,comments_count,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=10" +
+              "?fields=id,caption,like_count,comments_count,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=20" +
               `&access_token=${encodeURIComponent(token)}`
           ),
         ]);
@@ -995,7 +1027,7 @@ async function modeAnalytics(ctx, allConns) {
         summary.byPlatform.Instagram.followers += foll;
 
         const mediaJson = await mediaRes.json().catch(() => ({}));
-        const mediaItems = (mediaJson.data || []).slice(0, 6);
+        const mediaItems = (mediaJson.data || []).slice(0, 10);
         const reachResults = lean
           ? mediaItems.map(() => 0)
           : await Promise.all(
@@ -1051,6 +1083,7 @@ async function modeAnalytics(ctx, allConns) {
             likes, comments, shares: null,
             date: m.timestamp || null,
             format: m.media_product_type === "REELS" ? "Reel" : (m.media_type === "CAROUSEL_ALBUM" ? "Carousel" : m.media_type === "VIDEO" ? "Video" : "Foto"),
+            ...contentPrivacy("Instagram", m),
             views: reach,
             engagement: eng,
             er: er.toFixed(2) + "%",
@@ -1124,22 +1157,31 @@ async function modeAnalytics(ctx, allConns) {
 
         // video.list butuh scope video.list pada token hasil reconnect:
         // kegagalannya bukan offline, views saja yang tidak tersedia.
-        const vRes = lean && !statsOk
-          ? null
-          : await fetchWithTimeout(
-          "https://open.tiktokapis.com/v2/video/list/?fields=id,title,cover_image_url,share_url,embed_link,create_time,view_count,like_count,comment_count,share_count",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ max_count: 15 }),
-          }
-        );
-        const vJson = vRes
-          ? await vRes.json().catch(() => ({}))
-          : { error: { code: "scope_not_approved", message: "video.list scope belum ada di token lama" } };
+        const ttVideoList = async (fields) => {
+          const r = await fetchWithTimeout(
+            `https://open.tiktokapis.com/v2/video/list/?fields=${fields}`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ max_count: 20 }),
+            }
+          );
+          return r.json().catch(() => ({}));
+        };
+        const ttFields = "id,title,cover_image_url,share_url,embed_link,create_time,view_count,like_count,comment_count,share_count";
+        let vJson = lean && !statsOk
+          ? { error: { code: "scope_not_approved", message: "video.list scope belum ada di token lama" } }
+          : await ttVideoList(ttFields + ",privacy_level");
+        /* privacy_level tidak terdokumentasi di Display API: bila
+         * field itu ditolak, ulangi tanpa field tersebut supaya
+         * daftar video tetap masuk (status lalu dari sifat
+         * video.list yang hanya video publik). */
+        if (vJson.error && vJson.error.code !== "ok" && /privacy|field/i.test(String(vJson.error.message || ""))) {
+          vJson = await ttVideoList(ttFields);
+        }
         if (vJson.error && vJson.error.code !== "ok") {
           if (!tt.metricsNote) tt.metricsNote = scopeNote;
           if (statsOk) {
@@ -1177,6 +1219,7 @@ async function modeAnalytics(ctx, allConns) {
               likes, comments, shares,
               date: v.create_time ? new Date(v.create_time * 1000).toISOString() : null,
               format: "Video",
+              ...contentPrivacy("TikTok", v),
               views,
               engagement: eng,
               er: er.toFixed(2) + "%",
@@ -1311,6 +1354,7 @@ async function modeAnalytics(ctx, allConns) {
                 likes, comments, shares,
                 date: post.timestamp || null,
                 format: "Post",
+                ...contentPrivacy("Threads", post),
                 views,
                 engagement: eng,
                 er:
@@ -1374,7 +1418,10 @@ async function modeAnalytics(ctx, allConns) {
     ? Math.round(retValues.reduce((a, b) => a + b, 0) / retValues.length)
     : 0;
   summary.topPosts.sort((a, b) => b.views - a.views);
-  summary.topPosts = summary.topPosts.slice(0, 40);
+  /* Simpan 40 teratas + 20 terbawah (unik): Bottom 10 frontend
+   * tidak boleh hanya berisi sisa Top 40. */
+  const keepPosts = new Set([...summary.topPosts.slice(0, 40), ...summary.topPosts.slice(-20)]);
+  summary.topPosts = summary.topPosts.filter((r) => keepPosts.has(r));
 
   for (const w of apiWarnings) summary.insights.push(`⚠️ ${w}`);
   for (const n of [...new Set(apiNotes)]) summary.insights.push(`ℹ️ ${n}`);

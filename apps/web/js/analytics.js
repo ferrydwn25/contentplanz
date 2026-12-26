@@ -630,11 +630,13 @@
 
 
         /* =====================================================================
-         * TOP 3 / BOTTOM 3 KONTEN — pola Insight adm.monacruzofficial.com
-         * (diverifikasi Ferry 27 Des 2026): baris thumbnail portrait ringkas
-         * tombol play, caption maks 2 baris, chip format, nama akun, views +
-         * multiplier vs median (hijau >=1,5x, merah <=0,5x); klik thumbnail
-         * membuka modal kiri embed platform kanan panel detail metrik.
+         * TOP 10 / BOTTOM 10 KONTEN — cards carousel geser horizontal
+         * (Ferry 27 Des 2026, pola detail Insight adm.monacruzofficial.com):
+         * thumbnail portrait tombol play, badge status publik/private/dll
+         * apa adanya dari API (tidak diketahui bila API tidak menyediakan),
+         * caption maks 2 baris, chip format, nama akun, views + multiplier
+         * vs median (hijau >=1,5x, merah <=0,5x); klik card membuka modal
+         * kiri embed platform kanan panel detail metrik.
          * Sumber: topPosts live API (url/thumbnail/likes/dll dari social-sync).
          * Median dihitung dari konten terhitung yang sama, per platform.
          * Badge Ads & rata-rata tonton TIDAK ditampilkan: datanya tidak ada.
@@ -669,31 +671,46 @@
             if (row.platform === 'TikTok') return row.embed || '';
             return '';
         }
-        function anContentRow(row, rank, medians, idx) {
+        function anPrivacyBadge(row) {
+            const map = {
+                public: ['Publik', 'bg-green-100 text-green-700'],
+                private: ['Private', 'bg-red-100 text-red-600'],
+                unlisted: ['Unlisted', 'bg-amber-100 text-amber-700'],
+                scheduled: ['Terjadwal', 'bg-blue-100 text-blue-700'],
+                friends: ['Teman', 'bg-purple-100 text-purple-700'],
+                followers: ['Pengikut', 'bg-purple-100 text-purple-700']
+            };
+            const hit = map[String(row.privacy || '').toLowerCase()];
+            const label = hit ? hit[0] : 'Tidak diketahui';
+            const cls = hit ? hit[1] : 'bg-gray-100 text-gray-500';
+            return `<span title="${esc(row.privacyNote || 'Status privasi tidak tersedia dari API platform.')}" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${cls}">${esc(label)}</span>`;
+        }
+        function anContentCard(row, rank, medians, idx) {
             const thumb = row.thumbnail
                 ? `<img src="${esc(row.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : '';
+            const dateTxt = row.date ? new Date(row.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : '';
             return `
-            <div class="flex items-center gap-3 py-3 border-b border-gray-100 last:border-0">
-                <button type="button" onclick="anOpenContent(${idx})" title="Putar konten"
-                    class="relative shrink-0 w-12 h-[68px] rounded-lg overflow-hidden bg-gradient-to-br from-gray-700 to-gray-900">
+            <div class="an-content-card">
+                <button type="button" onclick="anOpenContent(${idx})" title="Putar konten" class="an-content-thumb">
                     ${thumb}
-                    <span class="absolute inset-0 flex items-center justify-center text-white text-sm drop-shadow">▶</span>
-                    <span class="absolute bottom-0.5 left-1 text-[10px] font-extrabold text-white drop-shadow">#${rank}</span>
+                    <span class="absolute inset-0 flex items-center justify-center text-white text-xl drop-shadow">▶</span>
+                    <span class="absolute top-1.5 left-1.5 text-[11px] font-extrabold text-white bg-black/55 rounded-full px-2 py-0.5">#${rank}</span>
+                    <span class="absolute bottom-1.5 left-1.5">${anPrivacyBadge(row)}</span>
                 </button>
-                <div class="flex-1 min-w-0">
+                <div class="p-2.5 space-y-1.5">
                     <button type="button" onclick="anOpenContent(${idx})" class="text-left w-full">
-                        <span class="block text-xs font-semibold text-gray-900 leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(row.title || '(tanpa judul)')}</span>
+                        <span class="block text-xs font-semibold text-gray-900 leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.2em">${esc(row.title || '(tanpa judul)')}</span>
                     </button>
-                    <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(row.format || row.platform)}</span>
-                        <span class="text-[11px] text-gray-400 truncate">@${esc(String(row.username || '').replace(/^@/, ''))} · ${esc(row.platform)}</span>
-                        ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" title="Buka konten di platform" class="text-gray-400 hover:text-blue-600 text-xs">↗</a>` : ''}
+                        ${anPrivacyBadge(row)}
+                        ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" title="Buka konten di platform" class="text-gray-400 hover:text-blue-600 text-xs ml-auto">↗</a>` : ''}
                     </div>
-                </div>
-                <div class="text-right shrink-0">
-                    <div class="text-sm font-extrabold text-gray-900">${esc(anShort(row.views))}</div>
-                    <div class="text-[10px] text-gray-400">views</div>
-                    ${anMultHtml(row, medians)}
+                    <div class="text-[11px] text-gray-400 truncate">@${esc(String(row.username || '').replace(/^@/, ''))} · ${esc(row.platform)}${dateTxt ? ' · ' + esc(dateTxt) : ''}</div>
+                    <div class="flex items-end justify-between gap-2 pt-0.5">
+                        <div><span class="text-base font-extrabold text-gray-900">${esc(anShort(row.views))}</span> <span class="text-[10px] text-gray-400">views</span></div>
+                        ${anMultHtml(row, medians)}
+                    </div>
                 </div>
             </div>`;
         }
@@ -705,20 +722,23 @@
             const medians = {};
             AN_PLATFORMS.forEach(p => { medians[p] = anMedian(rows.filter(r => r.platform === p).map(r => anNum(r.views))); });
             const sorted = rows.slice().sort((a, b) => anNum(b.views) - anNum(a.views));
-            const top = sorted.slice(0, 3);
-            const bottom = sorted.slice(3).slice(-3).reverse();
+            const top = sorted.slice(0, 10);
+            const bottom = sorted.slice(10).slice(-10).reverse();
             state._anContentPool = sorted;
             const idxOf = r => sorted.indexOf(r);
-            const card = (title, sub, list, empty) => `
+            const section = (title, sub, list, empty) => `
                 <div class="apple-card p-5">
-                    <h4 class="font-bold text-base text-gray-900">${esc(title)}</h4>
-                    <p class="text-[11px] text-gray-400 mb-1">${esc(sub)}</p>
-                    ${list.length ? list.map((r, i) => anContentRow(r, i + 1, medians, idxOf(r))).join('')
+                    <div class="flex items-baseline justify-between gap-3">
+                        <h4 class="font-bold text-base text-gray-900">${esc(title)}</h4>
+                        <span class="text-[11px] text-gray-400 shrink-0">geser →</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mb-2">${esc(sub)}</p>
+                    ${list.length ? `<div class="an-carousel">${list.map((r, i) => anContentCard(r, i + 1, medians, idxOf(r))).join('')}</div>`
                         : `<p class="text-xs text-gray-400 py-4">${esc(empty)}</p>`}
                 </div>`;
             el.innerHTML =
-                card('Top 3 — konten menang', 'Views terbanyak dari konten terhitung · klik thumbnail buat embed + detail', top, 'Belum ada data konten.') +
-                card('Bottom 3 — konten terlemah', 'Views terkecil dari konten terhitung, tidak tumpang tindih Top 3', bottom, 'Konten terhitung belum cukup buat Bottom 3.');
+                section('Top 10 — konten menang', `Views terbanyak dari ${rows.length} konten terhitung · klik card buat embed + detail`, top, 'Belum ada data konten.') +
+                section('Bottom 10 — konten terlemah', 'Views terkecil dari konten terhitung, tidak tumpang tindih Top 10', bottom, 'Konten terhitung belum cukup buat Bottom 10 (butuh lebih dari 10 konten).');
         }
         function anOpenContent(idx) {
             const row = (state._anContentPool || [])[idx];
@@ -748,8 +768,10 @@
                     <p class="text-sm font-semibold text-gray-900 leading-snug pr-6">${esc(row.caption || row.title || '(tanpa judul)')}</p>
                     <div class="flex items-center gap-1.5 mt-2 flex-wrap">
                         <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(row.format || row.platform)}</span>
+                        ${anPrivacyBadge(row)}
                         <span class="text-[11px] text-gray-400">@${esc(String(row.username || '').replace(/^@/, ''))} · ${esc(row.platform)}${dateTxt ? ' · ' + esc(dateTxt) : ''}</span>
                     </div>
+                    ${row.privacyNote ? `<p class="text-[11px] text-gray-400 mt-1.5">${esc(row.privacyNote)}</p>` : ''}
                     ${row.url ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" class="inline-block mt-3 text-xs font-bold text-blue-600">Buka di ${esc(row.platform)} ↗</a>` : ''}
                     <div class="grid grid-cols-2 gap-x-4 gap-y-3 mt-4">
                         ${metric('Views', anFmt(row.views))}
