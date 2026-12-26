@@ -466,7 +466,7 @@
                 { label: tot + 'Views / Reach', value: viewsNA ? '—' : anFmt(info.views), cls: 'text-blue-600' },
                 { label: tot + 'Interaksi', value: viewsNA ? '—' : anFmt(info.engagement), cls: 'text-purple-600' },
                 { label: 'Engagement Rate', value: viewsNA ? '—' : anPct(info.engagement, info.views) + '%', cls: 'text-green-600' },
-                { label: 'Est. Retensi', value: info.retention ? info.retention + '%' : '-', cls: 'text-indigo-600' },
+                { label: platform === 'YouTube' && info.retentionEstimated === false ? 'Retensi asli (avg % ditonton)' : 'Est. Retensi', value: info.retention ? info.retention + '%' : '-', cls: 'text-indigo-600' },
                 { label: 'Konten terhitung', value: viewsNA ? '—' : anFmt(info.posts), cls: '' }
             ];
             const kpiEl = document.getElementById('an-detail-kpis');
@@ -748,8 +748,41 @@
                         ${metric('Share', row.shares === null || row.shares === undefined ? null : anFmt(row.shares))}
                         ${metric('Interaksi', anFmt(row.engagement))}
                         ${metric('ER', row.er)}
+                        ${metric(row.retentionEstimated === false ? 'Retensi asli (avg % ditonton)' : 'Est. Retensi', row.retention)}
+                        ${metric('Rata-rata tonton', row.avgViewDurationSec != null ? row.avgViewDurationSec + ' dtk' : null)}
+                        ${metric('Menit ditonton', row.estimatedMinutesWatched != null ? anFmt(row.estimatedMinutesWatched) : null)}
                     </div>
+                    ${row.platform === 'YouTube' ? '<div id="an-yt-retention" class="mt-4 text-xs text-gray-400">Menarik data retensi & swipe away dari YouTube Analytics…</div>' : ''}
                     <p class="text-[10px] text-gray-400 mt-4">Sumber: API resmi ${esc(row.platform)} lewat akun terhubung. Metrik yang tidak disediakan platform tidak ditampilkan.</p>
                 </div>
             </div>`;
+            if (row.platform === 'YouTube') anLoadYtRetention(row);
+        }
+        async function anLoadYtRetention(row) {
+            const el = document.getElementById('an-yt-retention');
+            if (!el) return;
+            const vid = row.videoId || ((String(row.url || '').match(/[?&]v=([\w-]+)/) || [])[1]);
+            if (!vid) { el.textContent = ''; return; }
+            try {
+                const q = new URLSearchParams({ mode: 'yt_retention', brand: row.brand || state.activeBrand || 'ALL', videoId: vid, username: row.username || '' });
+                if (row.durationSec) q.set('durationSec', row.durationSec);
+                const res = await fetch(apiUrl(`/social-sync?${q}`), { headers: authHeaders() });
+                const j = await res.json();
+                if (!document.getElementById('an-yt-retention')) return;
+                if (!j.available) {
+                    el.innerHTML = `<span class="text-amber-600 font-semibold">${esc(j.note || 'Data retensi belum tersedia.')}</span>` +
+                        (j.needsReconnect ? ' Buka panel Hubungkan Akun, lalu hubungkan ulang YouTube-nya.' : '');
+                    return;
+                }
+                const parts = [];
+                if (j.avgViewPercentage != null) parts.push(`<div><span class="text-gray-400 block text-[10px] uppercase font-bold">Retensi asli (avg % ditonton)</span><strong class="text-sm">${esc(j.avgViewPercentage)}%</strong></div>`);
+                if (j.avgViewDurationSec != null) parts.push(`<div><span class="text-gray-400 block text-[10px] uppercase font-bold">Rata-rata tonton</span><strong class="text-sm">${esc(j.avgViewDurationSec)} dtk</strong></div>`);
+                if (j.swipe) parts.push(`<div><span class="text-gray-400 block text-[10px] uppercase font-bold">Swipe away (estimasi turunan kurva ~3 dtk pertama)</span><strong class="text-sm">${esc(String(j.swipe.swipeAwayPct).replace('.', ','))}%</strong></div>`,
+                    `<div><span class="text-gray-400 block text-[10px] uppercase font-bold">Tetap menonton</span><strong class="text-sm">${esc(String(j.swipe.stayedPct).replace('.', ','))}%</strong></div>`);
+                el.innerHTML = parts.length
+                    ? `<div class="grid grid-cols-2 gap-x-4 gap-y-3">${parts.join('')}</div><p class="text-[10px] text-gray-400 mt-2">Retensi dari YouTube Analytics API. Swipe away bukan metrik langsung API: diturunkan dari kurva retensi di sekitar 3 detik pertama, jadi labelnya estimasi.</p>`
+                    : 'YouTube Analytics belum punya data retensi buat video ini.';
+            } catch (e) {
+                el.textContent = 'Gagal menarik data retensi: ' + e.message;
+            }
         }

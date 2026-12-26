@@ -383,7 +383,7 @@ async function modeFeeds(ctx, allConns, platform) {
         }
         if (videoIds.length > 0) {
           const vRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${videoIds.join(",")}`,
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${videoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${token}` } }
           );
           const vJson = await vRes.json().catch(() => ({}));
@@ -587,6 +587,109 @@ async function persistAnalyticsBatch(ctx, jobs) {
   return out;
 }
 
+
+/* ================= YouTube Analytics (retensi asli) =================
+ * Scope yt-analytics.readonly ditambahkan ke connect 27 Des 2026.
+ * Token lama tanpa scope itu ditolak 403 insufficientPermissions:
+ * tampilkan jujur perlu reconnect, bukan 0 palsu. */
+export function parseIsoDuration(iso) {
+  const m = String(iso || "").match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!m) return null;
+  return (+(m[1]||0))*3600 + (+(m[2]||0))*60 + (+(m[3]||0));
+}
+export function ytAnalyticsUrl({ channelId, metrics, dimensions, filters, maxResults }) {
+  const q = new URLSearchParams({
+    ids: channelId ? `channel==${channelId}` : "channel==MINE",
+    startDate: "2005-02-14",
+    endDate: new Date().toISOString().slice(0, 10),
+    metrics,
+  });
+  if (dimensions) q.set("dimensions", dimensions);
+  if (filters) q.set("filters", filters);
+  if (maxResults) q.set("maxResults", String(maxResults));
+  return `https://youtubeanalytics.googleapis.com/v2/reports?${q}`;
+}
+async function ytAnalyticsFetch(token, url) {
+  const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${token}` } });
+  const j = await res.json().catch(() => ({}));
+  if (j.error) {
+    const reason = ((j.error.errors || [])[0] || {}).reason || "";
+    const scopeErr = res.status === 403 && /insufficient|forbidden/i.test(reason + " " + (j.error.message || ""));
+    return { error: j.error.message || `HTTP ${res.status}`, needsReconnect: scopeErr };
+  }
+  const cols = (j.columnHeaders || []).map((c) => c.name);
+  const rows = (j.rows || []).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+  return { rows };
+}
+/* Retensi per video satu panggilan: averageViewPercentage = % video
+ * rata-rata ditonton, averageViewDuration = detik rata-rata ditonton. */
+async function fetchYouTubeRetention(token, channelId, videoIds) {
+  if (!videoIds.length) return { byVideo: new Map() };
+  const out = await ytAnalyticsFetch(token, ytAnalyticsUrl({
+    channelId,
+    metrics: "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage",
+    dimensions: "video",
+    filters: `video==${videoIds.join(",")}`,
+    maxResults: videoIds.length,
+  }));
+  if (out.error) return out;
+  const byVideo = new Map();
+  for (const r of out.rows) byVideo.set(r.video, {
+    avgViewPercentage: r.averageViewPercentage != null ? Math.round(r.averageViewPercentage * 10) / 10 : null,
+    avgViewDurationSec: r.averageViewDuration != null ? Math.round(r.averageViewDuration) : null,
+    estimatedMinutesWatched: r.estimatedMinutesWatched != null ? Math.round(r.estimatedMinutesWatched) : null,
+  });
+  return { byVideo };
+}
+/* Swipe away tidak disediakan API sebagai metrik langsung. Turunan
+ * jujur dari kurva audienceWatchRatio: penonton yang masih menonton
+ * di ~3 detik pertama (elapsedVideoTimeRatio = 3/durasi); sisanya
+ * dianggap swipe away. Diberi label estimasi turunan kurva. */
+export function swipeAwayFromCurve(rows, durationSec) {
+  if (!rows || !rows.length || !durationSec) return null;
+  const target = Math.min(3 / durationSec, 0.1);
+  let best = null;
+  for (const r of rows) {
+    const x = Number(r.elapsedVideoTimeRatio);
+    if (!Number.isFinite(x)) continue;
+    if (!best || Math.abs(x - target) < Math.abs(best.x - target)) best = { x, ratio: Number(r.audienceWatchRatio) };
+  }
+  if (!best || !Number.isFinite(best.ratio)) return null;
+  const stayed = Math.min(100, Math.max(0, best.ratio * 100));
+  return { stayedPct: Math.round(stayed * 10) / 10, swipeAwayPct: Math.round((100 - stayed) * 10) / 10, atRatio: best.x };
+}
+async function modeYouTubeRetention(ctx, allConns, params) {
+  const videoId = String(params.videoId || "").trim();
+  if (!/^[\w-]{6,20}$/.test(videoId)) return { success: false, error: "videoId tidak valid" };
+  const yt = allConns.filter((c) => c.platform === "YouTube" && c.access_token);
+  const conn = yt.find((c) => params.username && c.username === params.username) || yt[0];
+  if (!conn) return { success: true, available: false, needsReconnect: false, note: "Tidak ada akun YouTube terhubung." };
+  const token = await ensureFreshToken(ctx, conn);
+  const durationSec = params.durationSec ? Number(params.durationSec) : null;
+  const [sum, curve] = await Promise.all([
+    ytAnalyticsFetch(token, ytAnalyticsUrl({ channelId: conn.platform_user_id,
+      metrics: "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage",
+      filters: `video==${videoId}` })),
+    ytAnalyticsFetch(token, ytAnalyticsUrl({ channelId: conn.platform_user_id,
+      metrics: "audienceWatchRatio,relativeRetentionPerformance",
+      dimensions: "elapsedVideoTimeRatio", filters: `video==${videoId}` })),
+  ]);
+  if (sum.error || curve.error) {
+    const e = sum.error ? sum : curve;
+    return { success: true, available: false, needsReconnect: !!e.needsReconnect,
+      note: e.needsReconnect
+        ? "Akun YouTube ini terhubung sebelum izin retensi ditambahkan. Hubungkan ulang akunnya supaya data retensi & swipe away muncul."
+        : `YouTube Analytics: ${e.error}` };
+  }
+  const r = sum.rows[0] || {};
+  return { success: true, available: true, needsReconnect: false, videoId,
+    avgViewPercentage: r.averageViewPercentage != null ? Math.round(r.averageViewPercentage * 10) / 10 : null,
+    avgViewDurationSec: r.averageViewDuration != null ? Math.round(r.averageViewDuration) : null,
+    estimatedMinutesWatched: r.estimatedMinutesWatched != null ? Math.round(r.estimatedMinutesWatched) : null,
+    swipe: swipeAwayFromCurve(curve.rows, durationSec),
+    curvePoints: curve.rows.length };
+}
+
 async function modeAnalytics(ctx, allConns) {
   const summary = {
     totalFollowers: 0,
@@ -660,7 +763,7 @@ async function modeAnalytics(ctx, allConns) {
         const allVideoIds = [...new Set([...videoIdsByConn.values()].flat())].slice(0, 50);
         if (allVideoIds.length) {
           const vRes = await fetchWithTimeout(
-            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${allVideoIds.join(",")}`,
+            `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${allVideoIds.join(",")}`,
             { headers: { Authorization: `Bearer ${batchToken}` } }
           );
           const vJson = await vRes.json().catch(() => ({}));
@@ -758,12 +861,30 @@ async function modeAnalytics(ctx, allConns) {
           let vItems = ytPre ? ytPre.videos : null;
           if (!vItems) {
             const vRes = await fetchWithTimeout(
-              `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${ids.join(",")}`,
+              `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${ids.join(",")}`,
               { headers: { Authorization: `Bearer ${token}` } }
             );
             const vJson = await vRes.json().catch(() => ({}));
             vItems = vJson.items || [];
           }
+          /* Retensi asli YouTube Analytics (scope yt-analytics.readonly).
+           * Mode lean (Semua Brand) dilewati demi batas subrequest;
+           * modal detail menariknya per video lewat mode yt_retention. */
+          let ytRetention = { byVideo: new Map() };
+          if (!lean) {
+            ytRetention = await fetchYouTubeRetention(token, conn.platform_user_id, vItems.map((v) => v.id));
+            if (ytRetention.error) {
+              summary.byPlatform.YouTube.retentionAvailable = false;
+              if (ytRetention.needsReconnect) {
+                summary.byPlatform.YouTube.retentionNeedsReconnect = true;
+                apiNotes.push(`Retensi YouTube (${conn.username}) belum bisa ditarik: akun terhubung sebelum izin retensi ada, hubungkan ulang akunnya.`);
+              } else apiWarnings.push(`YouTube Analytics (${conn.username}): ${ytRetention.error}`);
+              ytRetention = { byVideo: new Map() };
+            } else if (ytRetention.byVideo.size) {
+              summary.byPlatform.YouTube.retentionAvailable = true;
+            }
+          }
+          const realRetPcts = [];
           for (const v of vItems) {
             const views = parseInt((v.statistics && v.statistics.viewCount) || 0);
             const likes = parseInt((v.statistics && v.statistics.likeCount) || 0);
@@ -772,8 +893,12 @@ async function modeAnalytics(ctx, allConns) {
             );
             const eng = likes + comments;
             const er = views > 0 ? (eng / views) * 100 : 0;
-            // ESTIMASI dari engagement rate — bukan retensi asli.
+            // ESTIMASI dari engagement rate — hanya bila retensi asli
+            // YouTube Analytics tidak tersedia (scope belum ada/lean).
             const estRetention = views > 0 ? Math.min(94, Math.round(48 + er * 3.8)) : 0;
+            const ret = ytRetention.byVideo.get(v.id) || null;
+            const durationSec = parseIsoDuration(v.contentDetails && v.contentDetails.duration);
+            if (ret && ret.avgViewPercentage != null) realRetPcts.push(ret.avgViewPercentage);
             summary.totalViews += views;
             summary.totalLikes += likes;
             summary.totalComments += comments;
@@ -781,7 +906,7 @@ async function modeAnalytics(ctx, allConns) {
             if (acct) { acct.views += views; acct.engagement += eng; acct.posts += 1; }
             summary.byPlatform.YouTube.engagement += eng;
             summary.byPlatform.YouTube.posts += 1;
-            summary.byPlatform.YouTube.retention = estRetention;
+            if (!realRetPcts.length) summary.byPlatform.YouTube.retention = estRetention;
             summary.topPosts.push({
               platform: "YouTube",
               brand: conn.brand_name,
@@ -791,12 +916,17 @@ async function modeAnalytics(ctx, allConns) {
               thumbnail: (v.snippet && v.snippet.thumbnails && ((v.snippet.thumbnails.medium || v.snippet.thumbnails.default || {}).url)) || null,
               likes, comments, shares: null,
               date: (v.snippet && v.snippet.publishedAt) || null,
-              format: "Video",
+              format: durationSec && durationSec <= 180 ? "Shorts" : "Video",
+              videoId: v.id,
+              durationSec,
               views,
               engagement: eng,
               er: er.toFixed(2) + "%",
-              retention: estRetention + "%",
-              retentionEstimated: true,
+              retention: ret && ret.avgViewPercentage != null ? ret.avgViewPercentage + "%" : estRetention + "%",
+              retentionEstimated: !(ret && ret.avgViewPercentage != null),
+              avgViewPercentage: ret ? ret.avgViewPercentage : null,
+              avgViewDurationSec: ret ? ret.avgViewDurationSec : null,
+              estimatedMinutesWatched: ret ? ret.estimatedMinutesWatched : null,
             });
             metricRows.push({
               metric_id: `youtube_${v.id}`,
@@ -807,6 +937,11 @@ async function modeAnalytics(ctx, allConns) {
               comments,
               published_at: (v.snippet && v.snippet.publishedAt) || null,
             });
+          }
+          if (realRetPcts.length) {
+            summary.byPlatform.YouTube.retention = Math.round(realRetPcts.reduce((a, b) => a + b, 0) / realRetPcts.length);
+            summary.byPlatform.YouTube.retentionEstimated = false;
+            if (acct) acct.retention = summary.byPlatform.YouTube.retention;
           }
         } else if (chTotalViews > 0) {
           summary.totalViews += chTotalViews;
@@ -1250,7 +1385,7 @@ async function modeAnalytics(ctx, allConns) {
   }
   if (summary.avgRetentionScore > 0) {
     summary.insights.push(
-      `Rata-rata Hook & Watch Retention (ESTIMASI, bukan data retensi asli): ${summary.avgRetentionScore}% — ${summary.avgRetentionScore >= 65 ? "Sangat kuat, pertahankan pola 3 detik pertama!" : "Perkuat visual hook di 3 detik awal."}`
+      summary.byPlatform.YouTube.retentionEstimated === false ? `Rata-rata retensi YouTube asli (averageViewPercentage): ${summary.byPlatform.YouTube.retention}% dari video terhitung.` : `Rata-rata Hook & Watch Retention (ESTIMASI, bukan data retensi asli): ${summary.avgRetentionScore}% — ${summary.avgRetentionScore >= 65 ? "Sangat kuat, pertahankan pola 3 detik pertama!" : "Perkuat visual hook di 3 detik awal."}`
     );
   }
   if (allConns.length === 0) {
@@ -1884,6 +2019,7 @@ export async function socialSyncHttp(ctx, request, body = {}) {
     let result;
     if (mode === "feeds") result = await modeFeeds(ctx, allConns, platform);
     else if (mode === "analytics") result = await modeAnalytics(ctx, allConns);
+    else if (mode === "yt_retention") result = await modeYouTubeRetention(ctx, allConns, params);
     else if (mode === "sync_inbox") result = await modeSyncInbox(ctx, allConns);
     else if (mode === "sync_metrics") result = await modeSyncMetrics(ctx, allConns);
     else if (mode === "fetch_thread") result = await modeFetchThread(ctx, allConns, params);
