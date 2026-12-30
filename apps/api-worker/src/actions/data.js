@@ -44,6 +44,10 @@ import {
 } from "../lib/util.js";
 import { eq } from "../lib/supabase.js";
 import { postGasAction } from "../lib/gas-bridge.js";
+import {
+  normalizeTikTokOptions,
+  validateTikTokOptions,
+} from "../publish/tiktok.js";
 
 /* ------------------------------------------------------------------ */
 /* Skema kolom per tabel (allowlist sanitasi; sumber: 0001 + 0002).    */
@@ -82,6 +86,9 @@ const COLUMNS = {
     /* Kolom aditif 0002: */
     published_url: "text", worker_progress: "int", worker_error: "text",
     last_attempt_at: "ts",
+    /* Kolom aditif 0004: pilihan panel TikTok composer (privacy
+     * manual, allow comment/duet/stitch, commercial disclosure). */
+    tiktok_options: "json",
   },
   content_metrics: {
     metric_id: "text", content_id: "text", views: "int", likes: "int",
@@ -742,6 +749,27 @@ async function saveComposerPost(ctx, body) {
   const brandName = String(payload.brand_name || "").trim();
   if (!brandName) return fail("brand_name wajib diisi.");
   payload.brand_name = brandName;
+
+  /* Panel TikTok composer (Content Sharing Guidelines): payload
+   * yang membawa tiktok_options dinormalisasi ke field yang
+   * dikenal lalu divalidasi — privacy wajib dipilih manual,
+   * commercial ON wajib Your brand/Branded content, branded
+   * tidak boleh SELF_ONLY. Payload TikTok TANPA tiktok_options
+   * (pemanggil lama/antrean) tetap diterima jalur legacy; yang
+   * ditolak hanya opsi yang ada tapi tidak lengkap. Platform
+   * bukan TikTok: opsi dibersihkan supaya tidak nempel. */
+  if (payload.tiktok_options !== undefined) {
+    if (String(payload.platform || "") === "TikTok") {
+      const options = normalizeTikTokOptions(payload.tiktok_options);
+      const optionsError = validateTikTokOptions(
+        options || { privacy_level: "" }
+      );
+      if (optionsError) return fail(optionsError);
+      payload.tiktok_options = options;
+    } else {
+      payload.tiktok_options = null;
+    }
+  }
 
   const autoQueue =
     body.autoQueue === true || payload.autoQueue === true ||

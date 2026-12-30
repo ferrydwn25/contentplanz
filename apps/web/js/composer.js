@@ -84,6 +84,10 @@
              * mewarisi channel postingan sebelumnya. */
             const ytSelNew = document.getElementById('comp-youtube-conn');
             if (ytSelNew) ytSelNew.value = "";
+            /* Panel TikTok: post baru = privasi kosong, interaksi
+             * tidak tercentang, commercial OFF; creator_info
+             * diambil ulang saat panel dirender. */
+            resetTikTokOptions(null);
             document.getElementById('comp-status').value = "Ready";
             document.getElementById('comp-date').value = localDateStr(new Date());
             document.getElementById('comp-time').value = "19:00";
@@ -133,6 +137,11 @@
             refreshComposerYouTubeChannelPicker();
             const ytSel = document.getElementById('comp-youtube-conn');
             if (ytSel && c.youtube_conn_id) ytSel.value = c.youtube_conn_id;
+            /* Panel TikTok: pulihkan pilihan tersimpan (baris lama
+             * tanpa tiktok_options = panel kosong wajib pilih),
+             * creator_info tetap diambil segar untuk brand/akun ini. */
+            resetTikTokOptions(c.tiktok_options);
+            tiktokRestoring = true;
             /* Grup A: tanggal/jam form = nilai Sheet yang sebenarnya. Post
              * tanpa tanggal -> form tanggal kosong (sebelumnya terisi
              * harfiah 'undefined'); tanpa jam -> jam kosong (sebelumnya
@@ -164,17 +173,470 @@
             if (id) deletePostById(id);
         }
 
+        /* ============================================================
+         * PANEL TIKTOK DIRECT POST — Content Sharing Guidelines
+         * (30 Des 2026). Saat platform TikTok: creator_info diambil
+         * segar tiap panel dirender (post baru/edit) dan tiap
+         * brand/akun diganti; nickname kreator ditampilkan; privasi
+         * dipilih manual dari privacy_level_options TANPA default;
+         * Allow Comment/Duet/Stitch tidak tercentang default dan
+         * greyed+disabled bila kreator menonaktifkannya; commercial
+         * content disclosure OFF default, ON mewajibkan Your brand
+         * dan/atau Branded content (label Promotional content /
+         * Paid partnership), branded tidak boleh SELF_ONLY;
+         * deklarasi Music Usage Confirmation (ditambah Branded
+         * Content Policy bila branded) sebelum tombol publish.
+         * Pilihan disimpan sebagai tiktok_options dan diteruskan
+         * dispatcher apa adanya. Tanpa privasi terpilih atau
+         * commercial ON tanpa pilihan, tombol simpan/publish mati.
+         * ============================================================ */
+        let tiktokCreatorInfo = null;
+        let tiktokCreatorInfoKey = "";
+        let tiktokCreatorError = "";
+        let tiktokCreatorFetchSeq = 0;
+        let tiktokRestoring = false;
+        let tiktokPendingPrivacy = "";
+        let tiktokPendingConnId = "";
+        let composerVideoDurationSec = null;
+        let composerActionInFlight = false;
+        const TIKTOK_PRIVACY_LABELS = {
+            PUBLIC_TO_EVERYONE: "Everyone (Semua orang)",
+            MUTUAL_FOLLOW_FRIENDS: "Friends (Teman yang saling mengikuti)",
+            FOLLOWER_OF_CREATOR: "Followers (Pengikut)",
+            SELF_ONLY: "Only me (Hanya saya)"
+        };
+
+        function getComposerTikTokConns() {
+            const brand = (document.getElementById('comp-brand') || {}).value || "";
+            return (state.connections || []).filter(c =>
+                String(c.platform || "").toLowerCase() === "tiktok" &&
+                String(c.brand_name || "") === brand);
+        }
+
+        function selectedComposerTikTokConnId() {
+            const sel = document.getElementById('comp-tiktok-conn');
+            if (sel && sel.value) return sel.value;
+            const conns = getComposerTikTokConns();
+            return conns.length ? String(conns[0].conn_id || "") : "";
+        }
+
+        function parseTikTokOptions_(raw) {
+            if (!raw) return null;
+            if (typeof raw === 'string') {
+                try { return JSON.parse(raw); } catch (e) { return null; }
+            }
+            return typeof raw === 'object' ? raw : null;
+        }
+
+        /* Reset panel ke keadaan guideline untuk post baru, atau
+         * pulihkan pilihan tersimpan saat edit (pilihan manual user
+         * sebelumnya, bukan default). Creator info selalu diambil
+         * ulang saat panel dirender berikutnya. */
+        function resetTikTokOptions(savedRaw) {
+            const saved = parseTikTokOptions_(savedRaw);
+            tiktokCreatorInfo = null;
+            tiktokCreatorError = "";
+            tiktokCreatorInfoKey = "";
+            tiktokPendingPrivacy = saved ? String(saved.privacy_level || "") : "";
+            tiktokPendingConnId = saved ? String(saved.conn_id || "") : "";
+            composerVideoDurationSec = saved && Number(saved.video_duration_sec) > 0
+                ? Number(saved.video_duration_sec) : null;
+            const setChecked = (id, v) => {
+                const el = document.getElementById(id);
+                if (el) el.checked = !!v;
+            };
+            setChecked('comp-tiktok-allow-comment', saved && saved.allow_comment);
+            setChecked('comp-tiktok-allow-duet', saved && saved.allow_duet);
+            setChecked('comp-tiktok-allow-stitch', saved && saved.allow_stitch);
+            setChecked('comp-tiktok-commercial', saved &&
+                (saved.commercial_disclosure || saved.brand_organic || saved.brand_content));
+            setChecked('comp-tiktok-brand-organic', saved && saved.brand_organic);
+            setChecked('comp-tiktok-brand-content', saved && saved.brand_content);
+            const privacySel = document.getElementById('comp-tiktok-privacy');
+            if (privacySel) privacySel.value = "";
+            onTikTokOptionsChange();
+        }
+
+        function resetTikTokInteractionChoices() {
+            tiktokPendingPrivacy = "";
+            ['comp-tiktok-allow-comment', 'comp-tiktok-allow-duet', 'comp-tiktok-allow-stitch']
+                .forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.checked = false;
+                });
+            const privacySel = document.getElementById('comp-tiktok-privacy');
+            if (privacySel) privacySel.value = "";
+        }
+
+        function refreshTikTokPanel() {
+            const panel = document.getElementById('comp-tiktok-panel');
+            if (!panel) return;
+            const platform = (document.getElementById('comp-platform') || {}).value || "";
+            if (platform !== 'TikTok') {
+                panel.classList.add('hidden');
+                onTikTokOptionsChange();
+                return;
+            }
+            panel.classList.remove('hidden');
+            const brand = (document.getElementById('comp-brand') || {}).value || "";
+            /* Pemilih akun hanya bila brand punya >1 koneksi TikTok;
+             * satu akun tetap ditampilkan nickname-nya dari
+             * creator_info supaya tujuan postingan jelas. */
+            const conns = getComposerTikTokConns();
+            const connRow = document.getElementById('comp-tiktok-conn-row');
+            const connSel = document.getElementById('comp-tiktok-conn');
+            if (connSel) {
+                const prev = tiktokPendingConnId || connSel.value || "";
+                connSel.innerHTML = '';
+                conns.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.conn_id || "";
+                    opt.textContent = c.username || c.platform_user_id || "Akun TikTok";
+                    connSel.appendChild(opt);
+                });
+                if (prev && Array.from(connSel.options).some(o => o.value === prev)) {
+                    connSel.value = prev;
+                }
+                if (tiktokPendingConnId) tiktokPendingConnId = "";
+            }
+            if (connRow) connRow.classList.toggle('hidden', conns.length <= 1);
+            const connId = selectedComposerTikTokConnId();
+            const key = brand + '|' + connId;
+            /* Bootstrap di tengah simpan/publish membangun ulang
+             * dropdown brand (nilai sesaat kembali ke brand
+             * pertama): itu bukan ganti brand oleh user, jadi
+             * jangan reset pilihan / fetch kreator brand lain.
+             * Setelah aksi selesai brand dipulihkan dan panel
+             * disinkronkan lagi. */
+            if (composerActionInFlight && tiktokCreatorInfoKey &&
+                key !== tiktokCreatorInfoKey) {
+                onTikTokOptionsChange();
+                return;
+            }
+            if (key !== tiktokCreatorInfoKey) {
+                /* Brand/akun berganti di tengah edit: privasi +
+                 * interaksi wajib dipilih ulang untuk kreator baru.
+                 * Saat memulihkan post tersimpan, pilihan lama
+                 * dipertahankan dan diterapkan setelah fetch. */
+                if (!tiktokRestoring && tiktokCreatorInfoKey) {
+                    resetTikTokInteractionChoices();
+                }
+                tiktokRestoring = false;
+                tiktokCreatorInfoKey = key;
+                tiktokCreatorInfo = null;
+                tiktokCreatorError = "";
+                renderTikTokCreatorInfo();
+                fetchTikTokCreatorInfo(brand, connId, key);
+            }
+            onTikTokOptionsChange();
+        }
+
+        async function fetchTikTokCreatorInfo(brand, connId, key) {
+            const seq = ++tiktokCreatorFetchSeq;
+            const res = await apiPost('tiktok_creator_info', {
+                brand_name: brand,
+                conn_id: connId
+            });
+            /* Respons basi (brand/akun sudah berganti) dibuang. */
+            if (seq !== tiktokCreatorFetchSeq || key !== tiktokCreatorInfoKey) return;
+            if (res && res.success) {
+                tiktokCreatorInfo = res;
+                tiktokCreatorError = "";
+            } else {
+                tiktokCreatorInfo = null;
+                tiktokCreatorError = (res && res.error) || "Gagal mengambil info kreator TikTok.";
+            }
+            renderTikTokCreatorInfo();
+            onTikTokOptionsChange();
+            /* Nickname kreator ikut tampil di pratinjau HP. */
+            const usernameEl = document.getElementById('prev-username');
+            if (usernameEl && tiktokCreatorInfo && tiktokCreatorInfo.creator_nickname) {
+                usernameEl.innerText = '@' + String(tiktokCreatorInfo.creator_nickname).replace(/\s+/g, '');
+            }
+        }
+
+        function retryTikTokCreatorInfo() {
+            tiktokRestoring = true;
+            tiktokCreatorInfoKey = "";
+            refreshTikTokPanel();
+        }
+
+        function onComposerTikTokAccountChange() {
+            resetTikTokInteractionChoices();
+            tiktokCreatorInfoKey = "";
+            refreshTikTokPanel();
+        }
+
+        function renderTikTokCreatorInfo() {
+            const creatorEl = document.getElementById('comp-tiktok-creator');
+            const avatarEl = document.getElementById('comp-tiktok-avatar');
+            const retryBtn = document.getElementById('btn-tiktok-creator-retry');
+            const info = tiktokCreatorInfo;
+            if (creatorEl) {
+                if (tiktokCreatorError) {
+                    creatorEl.innerText = tiktokCreatorError;
+                } else if (!info) {
+                    creatorEl.innerText = "Memuat info kreator TikTok...";
+                } else {
+                    const nickname = info.creator_nickname || info.creator_username || info.username || "Kreator TikTok";
+                    creatorEl.innerText = "Posting sebagai " + nickname +
+                        (info.creator_username ? " (@" + info.creator_username + ")" : "");
+                    if (info.can_post === false) {
+                        creatorEl.innerText += " — akun ini sedang tidak bisa membuat postingan baru, coba lagi nanti.";
+                    }
+                }
+            }
+            if (avatarEl) {
+                if (info && info.creator_avatar_url) {
+                    avatarEl.src = info.creator_avatar_url;
+                    avatarEl.classList.remove('hidden');
+                } else {
+                    avatarEl.classList.add('hidden');
+                    avatarEl.removeAttribute('src');
+                }
+            }
+            if (retryBtn) retryBtn.classList.toggle('hidden', !tiktokCreatorError);
+            /* Dropdown privasi persis privacy_level_options, tanpa
+             * default: placeholder kosong sampai user memilih.
+             * Pilihan tersimpan diterapkan hanya bila masih
+             * ditawarkan kreator ini. */
+            const privacySel = document.getElementById('comp-tiktok-privacy');
+            if (privacySel) {
+                const current = privacySel.value || tiktokPendingPrivacy || "";
+                const options = info && Array.isArray(info.privacy_level_options)
+                    ? info.privacy_level_options : [];
+                privacySel.innerHTML = '<option value="">Pilih privasi...</option>';
+                options.forEach(level => {
+                    const opt = document.createElement('option');
+                    opt.value = level;
+                    opt.textContent = TIKTOK_PRIVACY_LABELS[level] || level;
+                    privacySel.appendChild(opt);
+                });
+                privacySel.value = options.includes(current) ? current : "";
+                const hint = document.getElementById('comp-tiktok-privacy-hint');
+                if (hint) {
+                    hint.innerText = current && !options.includes(current) && info
+                        ? "Privasi tersimpan (" + current + ") tidak lagi tersedia untuk kreator ini — pilih ulang."
+                        : "Pilih sendiri — tidak ada privasi default.";
+                }
+                if (info) tiktokPendingPrivacy = "";
+            }
+            /* Interaksi yang dimatikan kreator: greyed + disabled. */
+            [['comment', 'comp-tiktok-allow-comment'],
+             ['duet', 'comp-tiktok-allow-duet'],
+             ['stitch', 'comp-tiktok-allow-stitch']].forEach(([name, id]) => {
+                const box = document.getElementById(id);
+                const label = document.getElementById(id + '-label');
+                const disabled = !!(info && info[name + '_disabled']);
+                if (box) {
+                    box.disabled = disabled;
+                    if (disabled) box.checked = false;
+                }
+                if (label) {
+                    label.classList.toggle('opacity-40', disabled);
+                    label.classList.toggle('cursor-not-allowed', disabled);
+                    label.classList.toggle('cursor-pointer', !disabled);
+                }
+            });
+            const maxEl = document.getElementById('comp-tiktok-max-duration');
+            if (maxEl) {
+                if (info && info.max_video_post_duration_sec) {
+                    maxEl.innerText = "Durasi video maksimum untuk kreator ini: " +
+                        info.max_video_post_duration_sec + " detik.";
+                    maxEl.classList.remove('hidden');
+                } else {
+                    maxEl.classList.add('hidden');
+                }
+            }
+        }
+
+        function validateTikTokComposer() {
+            const platform = (document.getElementById('comp-platform') || {}).value || "";
+            if (platform !== 'TikTok') return null;
+            if (tiktokCreatorError) return tiktokCreatorError;
+            if (!tiktokCreatorInfo) return "Memuat info kreator TikTok...";
+            if (tiktokCreatorInfo.can_post === false) {
+                return "Kreator TikTok ini sedang tidak bisa membuat postingan baru saat ini. Coba lagi nanti.";
+            }
+            const privacy = (document.getElementById('comp-tiktok-privacy') || {}).value || "";
+            if (!privacy) return "Pilih privasi TikTok dulu (tidak ada default) sebelum menyimpan/menerbitkan.";
+            const options = tiktokCreatorInfo.privacy_level_options || [];
+            if (options.length && !options.includes(privacy)) {
+                return "Privasi terpilih tidak tersedia untuk kreator ini — pilih ulang.";
+            }
+            const commercial = document.getElementById('comp-tiktok-commercial');
+            const organic = document.getElementById('comp-tiktok-brand-organic');
+            const branded = document.getElementById('comp-tiktok-brand-content');
+            if (commercial && commercial.checked &&
+                !(organic && organic.checked) && !(branded && branded.checked)) {
+                return "You need to indicate if your content promotes yourself, a third party, or both.";
+            }
+            if (branded && branded.checked && privacy === 'SELF_ONLY') {
+                return "Branded content visibility cannot be set to private.";
+            }
+            const maxDuration = Number(tiktokCreatorInfo.max_video_post_duration_sec);
+            if (maxDuration && composerVideoDurationSec &&
+                composerVideoDurationSec > maxDuration) {
+                return "Durasi video " + Math.round(composerVideoDurationSec) +
+                    " detik melebihi batas maksimum kreator ini (" + maxDuration + " detik).";
+            }
+            return null;
+        }
+
+        function collectTikTokOptions() {
+            const checked = id => {
+                const el = document.getElementById(id);
+                return !!(el && el.checked && !el.disabled);
+            };
+            const commercial = checked('comp-tiktok-commercial');
+            const options = {
+                privacy_level: (document.getElementById('comp-tiktok-privacy') || {}).value || "",
+                allow_comment: checked('comp-tiktok-allow-comment'),
+                allow_duet: checked('comp-tiktok-allow-duet'),
+                allow_stitch: checked('comp-tiktok-allow-stitch'),
+                commercial_disclosure: commercial,
+                brand_organic: commercial && checked('comp-tiktok-brand-organic'),
+                brand_content: commercial && checked('comp-tiktok-brand-content')
+            };
+            const connId = selectedComposerTikTokConnId();
+            if (connId) options.conn_id = connId;
+            if (composerVideoDurationSec) {
+                options.video_duration_sec = Math.round(composerVideoDurationSec);
+            }
+            return options;
+        }
+
+        /* Satu pintu pembaruan panel: sub-opsi commercial, prompt
+         * label, larangan branded-private dua arah, deklarasi,
+         * dan mati/hidup tombol simpan + publish. */
+        function onTikTokOptionsChange() {
+            const panel = document.getElementById('comp-tiktok-panel');
+            if (!panel) return;
+            const commercial = document.getElementById('comp-tiktok-commercial');
+            const organic = document.getElementById('comp-tiktok-brand-organic');
+            const branded = document.getElementById('comp-tiktok-brand-content');
+            const privacySel = document.getElementById('comp-tiktok-privacy');
+            const commercialOn = !!(commercial && commercial.checked);
+            const optionsBox = document.getElementById('comp-tiktok-commercial-options');
+            if (optionsBox) optionsBox.classList.toggle('hidden', !commercialOn);
+            const brandedChecked = commercialOn && !!(branded && branded.checked);
+            const organicChecked = commercialOn && !!(organic && organic.checked);
+            const privateHint = document.getElementById('comp-tiktok-branded-private-hint');
+            /* Branded dipilih saat privasi Only me: privasi
+             * dikosongkan (user memilih ulang publik/teman) +
+             * pesan; opsi Only me lalu didisable selama branded
+             * tercentang. Sebaliknya privasi Only me mendisable
+             * checkbox Branded content. */
+            if (brandedChecked && privacySel && privacySel.value === 'SELF_ONLY') {
+                privacySel.value = "";
+                if (privateHint) privateHint.classList.remove('hidden');
+            } else if (privateHint) {
+                privateHint.classList.toggle('hidden',
+                    !(privacySel && privacySel.value === 'SELF_ONLY'));
+            }
+            if (privacySel) {
+                Array.from(privacySel.options).forEach(opt => {
+                    if (opt.value === 'SELF_ONLY') {
+                        opt.disabled = brandedChecked;
+                        opt.title = brandedChecked
+                            ? "Branded content visibility cannot be set to private." : "";
+                    }
+                });
+            }
+            if (branded) {
+                const onlyMe = !!(privacySel && privacySel.value === 'SELF_ONLY');
+                branded.disabled = onlyMe && !branded.checked;
+                const brandedLabel = document.getElementById('comp-tiktok-brand-content-label');
+                if (brandedLabel) {
+                    brandedLabel.classList.toggle('opacity-40', branded.disabled);
+                    brandedLabel.classList.toggle('cursor-not-allowed', branded.disabled);
+                    brandedLabel.classList.toggle('cursor-pointer', !branded.disabled);
+                }
+            }
+            const commercialHint = document.getElementById('comp-tiktok-commercial-hint');
+            if (commercialHint) {
+                commercialHint.classList.toggle('hidden',
+                    !(commercialOn && !organicChecked && !brandedChecked));
+            }
+            const labelPrompt = document.getElementById('comp-tiktok-label-prompt');
+            if (labelPrompt) {
+                if (brandedChecked) {
+                    labelPrompt.innerText = "Your photo/video will be labeled as 'Paid partnership'";
+                    labelPrompt.classList.remove('hidden');
+                } else if (organicChecked) {
+                    labelPrompt.innerText = "Your photo/video will be labeled as 'Promotional content'";
+                    labelPrompt.classList.remove('hidden');
+                } else {
+                    labelPrompt.classList.add('hidden');
+                }
+            }
+            const declaration = document.getElementById('comp-tiktok-declaration');
+            if (declaration) {
+                const music = '<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener" class="font-bold text-blue-600 hover:underline">Music Usage Confirmation</a>';
+                declaration.innerHTML = brandedChecked
+                    ? "By posting, you agree to TikTok's " +
+                      '<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener" class="font-bold text-blue-600 hover:underline">Branded Content Policy</a>' +
+                      " and " + music + "."
+                    : "By posting, you agree to TikTok's " + music + ".";
+            }
+            const error = validateTikTokComposer();
+            const validationHint = document.getElementById('comp-tiktok-validation-hint');
+            if (validationHint) {
+                validationHint.innerText = error || "";
+                validationHint.classList.toggle('hidden', !error);
+            }
+            ['btn-save-manual', 'btn-save-queue', 'btn-publish-now'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) btn.disabled = composerActionInFlight || !!error;
+            });
+        }
+
+        /* Durasi file lokal yang dipilih (untuk cek
+         * max_video_post_duration_sec); gagal baca = tidak
+         * diketahui, bukan ditebak. */
+        function probeComposerVideoDuration(file) {
+            return new Promise(resolve => {
+                if (!file || !String(file.type || '').startsWith('video/')) {
+                    resolve(null);
+                    return;
+                }
+                const url = URL.createObjectURL(file);
+                const video = document.createElement('video');
+                const done = value => {
+                    URL.revokeObjectURL(url);
+                    resolve(value);
+                };
+                const timer = setTimeout(() => done(null), 3000);
+                video.preload = 'metadata';
+                video.onloadedmetadata = () => {
+                    clearTimeout(timer);
+                    done(Number.isFinite(video.duration) && video.duration > 0
+                        ? video.duration : null);
+                };
+                video.onerror = () => { clearTimeout(timer); done(null); };
+                video.src = url;
+            });
+        }
+
         function updateLivePreview() {
             /* Multi-channel YouTube (8 Des 2026): segarkan dropdown
              * channel setiap kali pratinjau diperbarui (brand/platform
              * bisa berubah) — pilihan yang sudah ada dipertahankan. */
             refreshComposerYouTubeChannelPicker();
+            /* Panel TikTok mengikuti brand/platform; fetch
+             * creator_info hanya saat brand/akun berubah atau
+             * panel dirender ulang (post baru/edit), bukan tiap
+             * ketikan caption. */
+            refreshTikTokPanel();
             const brand = document.getElementById('comp-brand').value || "Brand";
             const platform = document.getElementById('comp-platform').value || "YouTube";
             const title = document.getElementById('comp-title').value || "Judul / Hook konten...";
             const caption = document.getElementById('comp-caption').value || "Caption postingan...";
             const imgUrl = document.getElementById('comp-thumb-url').value.trim();
-            const username = "@" + brand.replace(/\s+/g, '');
+            let username = "@" + brand.replace(/\s+/g, '');
+            if (platform === 'TikTok' && tiktokCreatorInfo && tiktokCreatorInfo.creator_nickname) {
+                username = "@" + String(tiktokCreatorInfo.creator_nickname).replace(/\s+/g, '');
+            }
             const initial = brand.charAt(0).toUpperCase();
             /* Bug 7: angka rail pratinjau = metrik ASLI post ini (bila ada di
              * CONTENT_METRICS), kalau tidak ada -> 0 + label "Contoh". Angka
@@ -315,7 +777,12 @@
                 made_for_kids: document.getElementById('comp-made-for-kids').checked,
                 scheduled_date: document.getElementById('comp-date').value,
                 /* Selalu HH:MM dua digit (CHECK di database + jalur publish). */
-                scheduled_time: cleanTimeStr(document.getElementById('comp-time').value, '')
+                scheduled_time: cleanTimeStr(document.getElementById('comp-time').value, ''),
+                /* Pilihan panel TikTok (null untuk platform lain
+                 * supaya opsi lama tidak nempel setelah ganti
+                 * platform). */
+                tiktok_options: document.getElementById('comp-platform').value === 'TikTok'
+                    ? collectTikTokOptions() : null
             };
             /* Multi-channel YouTube (8 Des 2026): kirim conn_id channel
              * yang dipilih HANYA bila dropdown tampil (brand >1 channel).
@@ -324,6 +791,12 @@
             if (ytConnId) payload.youtube_conn_id = ytConnId;
             if (!payload.brand_name) return showToast("Pilih atau buat brand dulu!", true);
             if (!payload.content_title) return showToast("Judul / Hook tidak boleh kosong!", true);
+            /* Guideline: TikTok tanpa privasi manual / commercial
+             * ON tanpa pilihan tidak bisa disimpan (tombol juga
+             * sudah didisable panel; ini pagar kedua). */
+            const tiktokError = validateTikTokComposer();
+            if (tiktokError) return showToast(tiktokError, true);
+            composerActionInFlight = true;
 
             const btn = document.getElementById(autoQueue ? 'btn-save-queue' : 'btn-save-manual');
             const origText = btn.innerHTML;
@@ -389,9 +862,13 @@
                     openNewComposerPost();
                     navigate('calendar');
                 }
+                composerActionInFlight = false;
                 if (publishBtn) publishBtn.disabled = false;
+                refreshTikTokPanel();
             } else {
+                composerActionInFlight = false;
                 if (publishBtn) publishBtn.disabled = false;
+                onTikTokOptionsChange();
                 showToast("Gagal menyimpan: " + (res.error || "Error"), true);
             }
         }
@@ -433,6 +910,18 @@
             if (platform === "YouTube" && !payload.video_url && !composerHasDirectVideo()) return showToast("Pilih video dulu untuk YouTube!", true);
             if (platform === "Threads" && !payload.caption.trim()) return showToast("Caption tidak boleh kosong untuk Threads!", true);
             if (platform === "TikTok" && !payload.video_url) return showToast("Pilih video dulu untuk TikTok!", true);
+            /* Panel TikTok: pilihan saat ini (privasi manual,
+             * Allow, commercial) ikut diterbitkan; tanpa privasi /
+             * commercial tanpa pilihan publish ditolak di sini juga,
+             * bukan hanya tombol yang didisable. */
+            if (platform === "TikTok") {
+                const tiktokError = validateTikTokComposer();
+                if (tiktokError) return showToast(tiktokError, true);
+                payload.tiktok_options = collectTikTokOptions();
+                if (payload.tiktok_options.conn_id) {
+                    payload.conn_id = payload.tiktok_options.conn_id;
+                }
+            }
             if (platform === "Instagram" && !payload.thumbnail_url && !payload.video_url) return showToast("Pilih gambar atau video dulu untuk Instagram!", true);
 
             /* Upload langsung YouTube (9 Des 2026): file lokal >100MB
@@ -446,6 +935,7 @@
 
             const btn = document.getElementById('btn-publish-now');
             const origText = btn.innerHTML;
+            composerActionInFlight = true;
             btn.innerText = "Menerbitkan...";
             btn.disabled = true;
             let res;
@@ -475,6 +965,16 @@
             } else {
                 showToast("Gagal menerbitkan: " + (res.publish_error || res.error || "Error"), true);
             }
+            /* Bootstrap di atas bisa menggeser dropdown brand
+             * sesaat; pulihkan brand payload lalu sinkronkan
+             * panel (pilihan TikTok tidak ikut ter-reset). */
+            composerActionInFlight = false;
+            const brandSelAfterPublish = document.getElementById('comp-brand');
+            if (brandSelAfterPublish && payload.brand_name &&
+                Array.from(brandSelAfterPublish.options).some(o => o.value === payload.brand_name)) {
+                brandSelAfterPublish.value = payload.brand_name;
+            }
+            refreshTikTokPanel();
         }
 
         function populateComposerAssetDropdown() {
@@ -640,6 +1140,11 @@
                 const input = document.getElementById('comp-direct-video-input');
                 if (input) input.click();
                 else showToast("Buka halaman Aset untuk mengunggah video dulu.", true);
+            } else {
+                /* Video aset/link: durasi tidak diketahui, jangan
+                 * pakai durasi file sebelumnya. */
+                composerVideoDurationSec = null;
+                onTikTokOptionsChange();
             }
         }
 
@@ -736,6 +1241,10 @@
             const file = input.files && input.files[0];
             if (!file) return;
             const platformNow = (document.getElementById('comp-platform') || {}).value || "";
+            /* Durasi diketahui dari file lokal: disimpan untuk cek
+             * max_video_post_duration_sec panel TikTok. */
+            composerVideoDurationSec = await probeComposerVideoDuration(file);
+            onTikTokOptionsChange();
             if (platformNow === "YouTube" && isDirectVideoFile_(file) && file.size > DIRECT_YT_LARGE_BYTES) {
                 setComposerDirectVideo(file);
                 showToast("Video " + fmtDirectMB_(file.size) + " dipilih — akan diunggah langsung ke YouTube saat Terbitkan Sekarang (tidak lewat Drive, tidak lewat worker).");
@@ -804,7 +1313,11 @@
             const btn = document.getElementById('btn-publish-now');
             const origText = btn ? btn.innerHTML : "";
             const file = composerDirectVideoFile;
-            const restoreBtn = () => { if (btn) { btn.innerHTML = origText; btn.disabled = false; } };
+            const restoreBtn = () => {
+                composerActionInFlight = false;
+                if (btn) { btn.innerHTML = origText; btn.disabled = false; }
+                onTikTokOptionsChange();
+            };
             const failDirect = (msg) => {
                 showToast("Gagal menerbitkan: " + msg, true);
                 setDirectUploadProgress(null);
@@ -812,6 +1325,7 @@
             };
             if (!file) { failDirect("File video langsung tidak ditemukan. Pilih lagi videonya di composer."); return; }
             if (payload.platform_post_id) { failDirect("Konten ini sudah terbit (sudah punya platform_post_id)."); return; }
+            composerActionInFlight = true;
             if (btn) { btn.innerText = "Menerbitkan..."; btn.disabled = true; }
             try {
                 /* 1. Minta session URL ke server (token tetap di server). */

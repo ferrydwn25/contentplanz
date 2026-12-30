@@ -18,6 +18,19 @@
  * Wrapper meminta SELF_ONLY secara eksplisit (env
  * TIKTOK_PRIVACY_LEVEL bisa mengubahnya setelah audit lolos);
  * tidak pernah memaksa publik. Published hanya PUBLISH_COMPLETE.
+ *
+ * Kepatuhan Content Sharing Guidelines (Direct Post, 30 Des 2026):
+ * baris composer baru membawa contents.tiktok_options (privacy yang
+ * dipilih manual user dari privacy_level_options, allow
+ * comment/duet/stitch, commercial disclosure brand_organic/
+ * brand_content, conn_id akun terpilih). Pilihan itu diteruskan apa
+ * adanya ke post_info (brand_organic_toggle/brand_content_toggle,
+ * disable_* = kebalikan allow, digabung penonaktifan kreator) dan
+ * TIDAK PERNAH diganti default publik diam-diam: privacy kosong /
+ * tidak lagi ditawarkan kreator / branded content SELF_ONLY =
+ * error jelas. Baris lama tanpa tiktok_options tetap perilaku lama
+ * (env TIKTOK_PRIVACY_LEVEL atau PUBLIC_TO_EVERYONE dengan fallback
+ * opsi terpublik kreator) supaya antrean lama tidak rusak.
  */
 import { fetchWithTimeout } from "../lib/util.js";
 import { decodeBase64, fetchDriveSource } from "../lib/gas-bridge.js";
@@ -91,6 +104,153 @@ async function parseTikTokResponse(res, publishId) {
     );
   }
   return body.data || {};
+}
+
+/** Privacy level resmi TikTok Direct Post. */
+export const TIKTOK_PRIVACY_LEVELS = [
+  "PUBLIC_TO_EVERYONE",
+  "MUTUAL_FOLLOW_FRIENDS",
+  "FOLLOWER_OF_CREATOR",
+  "SELF_ONLY",
+];
+
+function toOptionBool(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  const s = String(value ?? "").trim().toLowerCase();
+  if (["true", "1", "yes"].includes(s)) return true;
+  if (["false", "0", "no", ""].includes(s)) return false;
+  return false;
+}
+
+/**
+ * Normalisasi contents.tiktok_options (objek jsonb atau string JSON)
+ * ke bentuk kanonis, hanya field yang dikenal. Mengembalikan null
+ * bila tidak ada opsi sama sekali (baris lama / bukan composer) —
+ * null inilah penanda jalur legacy, jadi objek kosong pun null.
+ * Objek yang membawa field apa pun dipertahankan apa adanya
+ * (privacy_level bisa kosong; validasi yang menolaknya, bukan
+ * normalisasi yang mengisinya diam-diam).
+ */
+export function normalizeTikTokOptions(raw) {
+  let o = raw;
+  if (typeof o === "string") {
+    if (!o.trim()) return null;
+    try {
+      o = JSON.parse(o);
+    } catch {
+      return { privacy_level: "", invalid_json: true };
+    }
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+  const keys = [
+    "privacy_level", "privacyLevel",
+    "allow_comment", "allowComment", "allow_duet", "allowDuet",
+    "allow_stitch", "allowStitch",
+    "commercial_disclosure", "commercialDisclosure",
+    "brand_organic", "brandOrganic", "brand_content", "brandContent",
+    "conn_id", "connId", "video_duration_sec", "videoDurationSec",
+  ];
+  if (!keys.some((k) => o[k] !== undefined && o[k] !== null)) return null;
+  const brandOrganic = toOptionBool(o.brand_organic ?? o.brandOrganic);
+  const brandContent = toOptionBool(o.brand_content ?? o.brandContent);
+  const commercialRaw = o.commercial_disclosure ?? o.commercialDisclosure;
+  const duration = Number(o.video_duration_sec ?? o.videoDurationSec);
+  return {
+    privacy_level: String(o.privacy_level ?? o.privacyLevel ?? "").trim(),
+    allow_comment: toOptionBool(o.allow_comment ?? o.allowComment),
+    allow_duet: toOptionBool(o.allow_duet ?? o.allowDuet),
+    allow_stitch: toOptionBool(o.allow_stitch ?? o.allowStitch),
+    /* Toggle commercial ON tersimpan eksplisit supaya keadaan
+     * "ON tapi belum pilih Your brand/Branded content" bisa
+     * ditolak; brand terpilih menyiratkan toggle ON. */
+    commercial_disclosure:
+      commercialRaw === undefined || commercialRaw === null
+        ? brandOrganic || brandContent
+        : toOptionBool(commercialRaw),
+    brand_organic: brandOrganic,
+    brand_content: brandContent,
+    ...(String(o.conn_id ?? o.connId ?? "").trim()
+      ? { conn_id: String(o.conn_id ?? o.connId).trim() }
+      : {}),
+    ...(Number.isFinite(duration) && duration > 0
+      ? { video_duration_sec: Math.round(duration) }
+      : {}),
+  };
+}
+
+/**
+ * Validasi opsi composer (null = baris lama, lolos jalur legacy).
+ * Mengembalikan pesan error jelas atau null bila valid. Aturan
+ * guideline: privacy wajib dipilih manual; commercial disclosure
+ * ON wajib minimal satu dari Your brand / Branded content; Branded
+ * content tidak boleh SELF_ONLY (private).
+ */
+export function validateTikTokOptions(options) {
+  if (!options) return null;
+  if (options.invalid_json) {
+    return "tiktok_options tidak valid (bukan JSON objek); pilih ulang pengaturan TikTok di composer.";
+  }
+  if (!options.privacy_level) {
+    return "Privasi TikTok belum dipilih. Pilih privacy secara manual di panel TikTok sebelum menyimpan/menerbitkan (tidak ada default).";
+  }
+  if (!TIKTOK_PRIVACY_LEVELS.includes(options.privacy_level)) {
+    return `privacy_level TikTok tidak dikenal: ${options.privacy_level}. Pilihan resmi: ${TIKTOK_PRIVACY_LEVELS.join(", ")}.`;
+  }
+  if (
+    options.commercial_disclosure &&
+    !options.brand_organic &&
+    !options.brand_content
+  ) {
+    return "Commercial content disclosure aktif tapi belum dipilih: centang Your brand dan/atau Branded content. You need to indicate if your content promotes yourself, a third party, or both.";
+  }
+  if (options.brand_content && options.privacy_level === "SELF_ONLY") {
+    return "Branded content visibility cannot be set to private: branded content tidak boleh SELF_ONLY (Hanya saya), pilih privasi publik/teman.";
+  }
+  return null;
+}
+
+/**
+ * Bentuk aman creator_info untuk frontend: hanya field yang
+ * dibutuhkan panel composer, token tidak pernah ikut. can_post
+ * hanya terisi bila TikTok memang mengirim field penanda kreator
+ * tidak bisa posting (nama field bervariasi antar versi API);
+ * selain itu null = tidak diketahui, bukan dianggap bisa/tidak.
+ */
+export function shapeTikTokCreatorInfo(data, conn) {
+  const d = data && typeof data === "object" ? data : {};
+  let canPost = null;
+  for (const key of [
+    "can_post",
+    "creator_can_post",
+    "can_make_more_posts",
+    "can_post_more",
+  ]) {
+    if (typeof d[key] === "boolean") {
+      canPost = d[key];
+      break;
+    }
+  }
+  const maxDuration = Number(d.max_video_post_duration_sec);
+  return {
+    creator_nickname: String(d.creator_nickname || ""),
+    creator_username: String(d.creator_username || ""),
+    creator_avatar_url: String(d.creator_avatar_url || ""),
+    privacy_level_options: Array.isArray(d.privacy_level_options)
+      ? d.privacy_level_options.filter((o) =>
+          TIKTOK_PRIVACY_LEVELS.includes(o)
+        )
+      : [],
+    comment_disabled: d.comment_disabled === true,
+    duet_disabled: d.duet_disabled === true,
+    stitch_disabled: d.stitch_disabled === true,
+    max_video_post_duration_sec:
+      Number.isFinite(maxDuration) && maxDuration > 0 ? maxDuration : null,
+    can_post: canPost,
+    conn_id: (conn && conn.conn_id) || null,
+    brand_name: (conn && conn.brand_name) || null,
+    username: (conn && conn.username) || null,
+  };
 }
 
 export async function queryTikTokCreatorInfo(accessToken) {
@@ -296,9 +456,12 @@ function statusResult(poll) {
 
 /**
  * Publish satu video TikTok (Direct Post).
- * input: { accessToken, openId, title, privacyLevel?, videoSource?,
- *   videoBytes?, sourceUrl?, publicVideoUrl?, videoSize?,
- *   videoMimeType?, disableComment/Duet/Stitch?,
+ * input: { accessToken, openId, title, privacyLevel?,
+ *   privacyExplicit? (pilihan manual user: tidak boleh diganti
+ *   fallback), videoSource?, videoBytes?, sourceUrl?,
+ *   publicVideoUrl?, videoSize?, videoMimeType?,
+ *   disableComment/Duet/Stitch?, brandOrganicToggle?,
+ *   brandContentToggle?, videoDurationSec?,
  *   videoCoverTimestampMs?, resumePublishId? }
  * Prioritas sumber: byte (FILE_UPLOAD) dulu; PULL_FROM_URL hanya
  * bila tidak ada sumber byte. resumePublishId hanya mengecek status
@@ -358,14 +521,56 @@ export async function publishTikTokVideo(input) {
     if (e instanceof TikTokPublishError) throw e;
     throw new TikTokPublishError("gagal_cek_creator_info", "Gagal memeriksa info kreator TikTok: " + truncate(e.message || e, 200), { retryable: true });
   }
+  /* Guideline 1b/1c: kreator yang sedang tidak bisa posting
+   * (bila creator_info menandainya) dan video melebihi
+   * max_video_post_duration_sec (bila durasi diketahui) berhenti
+   * di sini dengan error jelas, bukan ditolak TikTok di tengah. */
+  const shapedCreator = shapeTikTokCreatorInfo(creatorInfo, null);
+  if (shapedCreator.can_post === false) {
+    throw new TikTokPublishError(
+      "kreator_tidak_bisa_posting",
+      "Kreator TikTok ini sedang tidak bisa membuat postingan baru saat ini. Coba lagi nanti.",
+      { retryable: true }
+    );
+  }
+  const durationSec = Number(input.videoDurationSec);
+  if (
+    shapedCreator.max_video_post_duration_sec &&
+    Number.isFinite(durationSec) &&
+    durationSec > shapedCreator.max_video_post_duration_sec
+  ) {
+    throw new TikTokPublishError(
+      "durasi_video_melebihi_batas_tiktok",
+      `Durasi video ${Math.round(durationSec)} detik melebihi batas maksimum kreator TikTok ini (${shapedCreator.max_video_post_duration_sec} detik, max_video_post_duration_sec).`,
+      { retryable: false }
+    );
+  }
+  if (input.brandContentToggle && input.privacyLevel === "SELF_ONLY") {
+    throw new TikTokPublishError(
+      "branded_content_tidak_boleh_private",
+      "Branded content visibility cannot be set to private: branded content tidak boleh SELF_ONLY (Hanya saya), pilih privasi publik/teman.",
+      { retryable: false }
+    );
+  }
   const privacyOptions = Array.isArray(creatorInfo.privacy_level_options)
     ? creatorInfo.privacy_level_options
     : [];
   let privacyLevel = input.privacyLevel || null;
   if (privacyLevel) {
     if (privacyOptions.length > 0 && !privacyOptions.includes(privacyLevel)) {
-      // Akun privat tidak menawarkan PUBLIC_TO_EVERYONE: pakai opsi
-      // terpublik yang tersedia, jangan gagalkan publish.
+      if (input.privacyExplicit) {
+        /* Pilihan manual user tidak lagi ditawarkan kreator ini
+         * (mis. akun berubah privat): jangan diam-diam diganti
+         * privasi lain, minta user memilih ulang di composer. */
+        throw new TikTokPublishError(
+          "privacy_level_tidak_diizinkan",
+          `privacy_level ${privacyLevel} yang dipilih tidak lagi tersedia untuk kreator ini. Pilihan yang tersedia: ${privacyOptions.join(", ")}. Pilih ulang privasi di panel TikTok.`,
+          { retryable: false }
+        );
+      }
+      // Jalur legacy: akun privat tidak menawarkan
+      // PUBLIC_TO_EVERYONE: pakai opsi terpublik yang tersedia,
+      // jangan gagalkan antrean lama.
       const fallback = ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"]
         .find((o) => privacyOptions.includes(o));
       if (!fallback) {
@@ -377,6 +582,12 @@ export async function publishTikTokVideo(input) {
       }
       privacyLevel = fallback;
     }
+  } else if (input.privacyExplicit) {
+    throw new TikTokPublishError(
+      "privacy_level_belum_dipilih",
+      "Privasi TikTok belum dipilih. Pilih privacy secara manual di panel TikTok sebelum menerbitkan (tidak ada default).",
+      { retryable: false }
+    );
   } else if (privacyOptions.includes("PUBLIC_TO_EVERYONE")) {
     privacyLevel = "PUBLIC_TO_EVERYONE";
   } else if (privacyOptions.includes("SELF_ONLY")) {
@@ -422,9 +633,19 @@ export async function publishTikTokVideo(input) {
   const postInfo = {
     title,
     privacy_level: privacyLevel,
-    disable_comment: Boolean(input.disableComment),
-    disable_duet: Boolean(input.disableDuet),
-    disable_stitch: Boolean(input.disableStitch),
+    /* disable_* = kebalikan Allow yang dipilih user, digabung
+     * penonaktifan dari pengaturan kreator sendiri: interaksi
+     * yang dimatikan kreator tidak pernah dibuka paksa. */
+    disable_comment:
+      shapedCreator.comment_disabled || Boolean(input.disableComment),
+    disable_duet: shapedCreator.duet_disabled || Boolean(input.disableDuet),
+    disable_stitch:
+      shapedCreator.stitch_disabled || Boolean(input.disableStitch),
+    /* Commercial content disclosure apa adanya dari pilihan user
+     * (Your brand = brand_organic, Branded content =
+     * brand_content); baris lama tanpa opsi = keduanya false. */
+    brand_organic_toggle: Boolean(input.brandOrganicToggle),
+    brand_content_toggle: Boolean(input.brandContentToggle),
     video_cover_timestamp_ms: Number(input.videoCoverTimestampMs || 1000),
   };
   let initData;
@@ -485,6 +706,26 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
     return { ok: false, reason: "video_kosong", detail: "video_url TikTok kosong.", retryable: false };
   }
   const resumeMatch = String(post.publish_error || "").match(/tiktok_publish_id=([A-Za-z0-9_.-]+)/);
+  /* Opsi composer (guideline): ada = pilihan manual user wajib
+   * dihormati dan divalidasi; tidak ada (baris lama) = jalur
+   * legacy di bawah. Resume publish lama tidak diblokir validasi
+   * opsi karena postingannya sudah dimulai di TikTok. */
+  const tiktokOptions = normalizeTikTokOptions(post.tiktok_options);
+  if (tiktokOptions && !resumeMatch) {
+    const optionsError = validateTikTokOptions(tiktokOptions);
+    if (optionsError) {
+      return {
+        ok: false,
+        reason: "tiktok_options_tidak_valid",
+        detail: optionsError,
+        retryable: false,
+      };
+    }
+  }
+  const knownDurationSec =
+    (tiktokOptions && tiktokOptions.video_duration_sec) ||
+    Number(post.video_duration_sec ?? post.duration_sec) ||
+    undefined;
   // Sumber byte: URL publik langsung, atau Drive privat lewat
   // jembatan GAS (kecuali resume: status publish lama cukup dicek).
   let sourceInput = { sourceUrl: videoUrl };
@@ -532,10 +773,32 @@ export async function publishTikTok(ctx, post, { conn, accessToken }) {
       accessToken,
       openId,
       title,
-      // Audit TikTok lolos 15 Des 2026 (app Live): default publik.
-      // Env tetap bisa menimpa; akun privat jatuh ke opsi terpublik
-      // yang diizinkan kreator (lihat publishTikTokVideo).
-      privacyLevel: (ctx.env && ctx.env.TIKTOK_PRIVACY_LEVEL) || "PUBLIC_TO_EVERYONE",
+      /* Baris composer: privacy persis pilihan manual user
+       * (privacyExplicit, tanpa fallback diam-diam), Allow ->
+       * disable_*, commercial -> brand_*_toggle. Baris lama tanpa
+       * tiktok_options: perilaku lama (env TIKTOK_PRIVACY_LEVEL
+       * atau publik, akun privat jatuh ke opsi terpublik kreator)
+       * supaya antrean lama tidak rusak. */
+      ...(tiktokOptions
+        ? {
+            privacyLevel: tiktokOptions.privacy_level,
+            privacyExplicit: true,
+            disableComment: !tiktokOptions.allow_comment,
+            disableDuet: !tiktokOptions.allow_duet,
+            disableStitch: !tiktokOptions.allow_stitch,
+            brandOrganicToggle:
+              tiktokOptions.commercial_disclosure &&
+              tiktokOptions.brand_organic,
+            brandContentToggle:
+              tiktokOptions.commercial_disclosure &&
+              tiktokOptions.brand_content,
+          }
+        : {
+            privacyLevel:
+              (ctx.env && ctx.env.TIKTOK_PRIVACY_LEVEL) ||
+              "PUBLIC_TO_EVERYONE",
+          }),
+      videoDurationSec: knownDurationSec,
       ...sourceInput,
       resumePublishId: resumeMatch ? resumeMatch[1] : undefined,
     });

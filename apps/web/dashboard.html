@@ -471,6 +471,62 @@
                             <div><label class="apple-label">Jam</label><input type="time" id="comp-time" value="19:00" class="apple-input text-xs"></div>
                         </div>
 
+                        <!-- Panel TikTok Direct Post (Content Sharing
+                             Guidelines, 30 Des 2026): hanya tampil saat
+                             platform TikTok. Nickname + opsi privasi +
+                             penonaktifan interaksi diambil segar dari
+                             creator_info (action tiktok_creator_info)
+                             tiap panel dirender / akun diganti; privasi
+                             tanpa default, Allow Comment/Duet/Stitch
+                             tidak tercentang default, commercial
+                             disclosure OFF default. Diatur
+                             refreshTikTokPanel() di js/composer.js. -->
+                        <div id="comp-tiktok-panel" class="hidden border border-gray-200 rounded-2xl p-4 space-y-3 bg-gray-50/60">
+                            <div class="flex items-center gap-2.5">
+                                <img id="comp-tiktok-avatar" alt="" class="hidden w-9 h-9 rounded-full object-cover bg-gray-200">
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-xs font-extrabold text-gray-900">Post to TikTok</p>
+                                    <p class="text-[11px] text-gray-500 truncate" id="comp-tiktok-creator">Memuat info kreator TikTok...</p>
+                                </div>
+                                <button type="button" id="btn-tiktok-creator-retry" onclick="retryTikTokCreatorInfo()" class="hidden text-[11px] font-bold text-blue-600 hover:underline cursor-pointer">Coba lagi</button>
+                            </div>
+                            <div id="comp-tiktok-conn-row" class="hidden">
+                                <label class="apple-label" for="comp-tiktok-conn">Akun TikTok</label>
+                                <select id="comp-tiktok-conn" onchange="onComposerTikTokAccountChange()" class="apple-input text-xs font-bold bg-white"></select>
+                                <p class="text-[10px] text-gray-400 mt-1">Brand ini punya lebih dari satu akun TikTok — pilih akun tujuan postingan ini.</p>
+                            </div>
+                            <div>
+                                <label class="apple-label" for="comp-tiktok-privacy">Who can watch this video (Privacy)</label>
+                                <select id="comp-tiktok-privacy" onchange="onTikTokOptionsChange()" class="apple-input text-xs font-bold bg-white">
+                                    <option value="">Pilih privasi...</option>
+                                </select>
+                                <p class="text-[10px] text-gray-400 mt-1" id="comp-tiktok-privacy-hint">Pilih sendiri — tidak ada privasi default.</p>
+                            </div>
+                            <div>
+                                <p class="apple-label">Allow users to</p>
+                                <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+                                    <label id="comp-tiktok-allow-comment-label" class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-allow-comment" onchange="onTikTokOptionsChange()" class="accent-black"> Allow Comment</label>
+                                    <label id="comp-tiktok-allow-duet-label" class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-allow-duet" onchange="onTikTokOptionsChange()" class="accent-black"> Allow Duet</label>
+                                    <label id="comp-tiktok-allow-stitch-label" class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-allow-stitch" onchange="onTikTokOptionsChange()" class="accent-black"> Allow Stitch</label>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-commercial" onchange="onTikTokOptionsChange()" class="accent-black"> Commercial content disclosure</label>
+                                <p class="text-[10px] text-gray-400 mt-1">Indicate whether this content promotes yourself, a brand, product or service.</p>
+                                <div id="comp-tiktok-commercial-options" class="hidden mt-2 space-y-1.5 pl-6">
+                                    <label class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-brand-organic" onchange="onTikTokOptionsChange()" class="accent-black"> Your brand <span class="font-normal text-gray-400">— you are promoting yourself or your own business</span></label>
+                                    <label id="comp-tiktok-brand-content-label" class="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" id="comp-tiktok-brand-content" onchange="onTikTokOptionsChange()" class="accent-black"> Branded content <span class="font-normal text-gray-400">— you are promoting another brand or a third party</span></label>
+                                    <p class="text-[10px] text-amber-600 font-bold hidden" id="comp-tiktok-commercial-hint">You need to indicate if your content promotes yourself, a third party, or both.</p>
+                                    <p class="text-[10px] text-gray-500 hidden" id="comp-tiktok-label-prompt"></p>
+                                    <p class="text-[10px] text-red-600 font-bold hidden" id="comp-tiktok-branded-private-hint">Branded content visibility cannot be set to private.</p>
+                                </div>
+                            </div>
+                            <p class="text-[10px] text-gray-400 hidden" id="comp-tiktok-max-duration"></p>
+                            <p class="text-[11px] text-gray-600" id="comp-tiktok-declaration">By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener" class="font-bold text-blue-600 hover:underline">Music Usage Confirmation</a>.</p>
+                            <p class="text-[10px] text-gray-400">After publishing, it may take a few minutes for your content to process and be visible on your profile.</p>
+                            <p class="text-[10px] text-amber-600 font-bold hidden" id="comp-tiktok-validation-hint"></p>
+                        </div>
+
                         <div class="flex flex-col sm:flex-row gap-2 pt-3 border-t border-gray-100">
                             <button type="button" onclick="submitComposerPost(false)" id="btn-save-manual" class="apple-btn-secondary flex-1 py-2.5">Simpan Jadwal Ini</button>
                             <button type="button" onclick="publishNowFromComposer()" id="btn-publish-now" class="bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex-1 py-2.5 text-xs font-bold cursor-pointer">Terbitkan Sekarang</button>

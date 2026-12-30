@@ -59,7 +59,13 @@ import {
 import { fetchDriveSource } from "../lib/gas-bridge.js";
 import { publishThreads } from "../publish/threads.js";
 import { publishInstagram } from "../publish/instagram.js";
-import { publishTikTok } from "../publish/tiktok.js";
+import {
+  normalizeTikTokOptions,
+  publishTikTok,
+  queryTikTokCreatorInfo,
+  shapeTikTokCreatorInfo,
+  validateTikTokOptions,
+} from "../publish/tiktok.js";
 
 export { publishBackoffMinutes };
 
@@ -695,6 +701,66 @@ async function markPublishedByCron(ctx, body) {
 }
 
 /* ------------------------------------------------------------------ */
+/* creator_info TikTok untuk panel composer                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * tiktok_creator_info (pengguna login, BUKAN server-only): query
+ * creator_info resmi TikTok dari koneksi brand/akun terpilih
+ * supaya panel composer bisa menampilkan nickname kreator,
+ * privacy_level_options, penonaktifan comment/duet/stitch, dan
+ * max_video_post_duration_sec (Content Sharing Guidelines 1).
+ * Token di-refresh server-side dan tidak pernah masuk respons;
+ * yang keluar hanya field aman shapeTikTokCreatorInfo.
+ * Body: { brand_name|brand, conn_id? }.
+ */
+export async function tiktokCreatorInfo(ctx, body) {
+  const p = payloadOf(body);
+  const brandName = String(pick(p, "brand_name", "brand") || "").trim();
+  const connId = String(pick(p, "conn_id", "connId") || "").trim();
+  if (!brandName && !connId) {
+    return fail("brand_name atau conn_id wajib diisi untuk tiktok_creator_info.");
+  }
+  let conn;
+  try {
+    conn = await resolvePublishConnection(ctx.db, {
+      connId: connId || undefined,
+      brand: brandName,
+      platform: "TikTok",
+    });
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (msg.startsWith("conn_id_tidak_dikenal")) {
+      return fail("conn_id TikTok tidak dikenal: " + connId);
+    }
+    if (msg.startsWith("koneksi_ambigu")) {
+      return fail(
+        `Brand ${brandName} punya lebih dari satu koneksi TikTok; pilih akun TikTok di panel composer.`
+      );
+    }
+    return fail(
+      `Akun TikTok untuk brand ${brandName || "-"} belum terhubung. Hubungkan akun TikTok dulu di Pengaturan.`
+    );
+  }
+  if (canonicalPlatform(conn.platform) !== "TikTok") {
+    return fail("Koneksi terpilih bukan akun TikTok.");
+  }
+  if (brandName && String(conn.brand_name || "") !== brandName) {
+    return fail("Koneksi TikTok terpilih bukan milik brand ini.");
+  }
+  try {
+    const accessToken = await ensureAccessToken(ctx, conn);
+    const data = await queryTikTokCreatorInfo(accessToken);
+    return { success: true, ...shapeTikTokCreatorInfo(data, conn) };
+  } catch (e) {
+    return fail(
+      "Gagal mengambil info kreator TikTok: " +
+        truncate((e && e.message) || e, 300)
+    );
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Publish satu postingan (dipakai publish_content, /api/publish,    */
 /* dispatcher)                                                         */
 /* ------------------------------------------------------------------ */
@@ -723,9 +789,18 @@ export async function publishOne(ctx, post, opts = {}) {
       retryable: false, platform,
     };
   }
+  /* TikTok: akun yang dipilih user di panel composer tersimpan
+   * di tiktok_options.conn_id dan harus jadi akun tujuan
+   * dispatcher juga, bukan hanya Terbitkan Sekarang. */
+  const tiktokConnId =
+    platform === "TikTok"
+      ? (normalizeTikTokOptions(post.tiktok_options) || {}).conn_id || ""
+      : "";
   const explicitConnId = String(
     opts.connId ||
-      (platform === "YouTube" ? post.youtube_conn_id || "" : post.conn_id || "")
+      (platform === "YouTube"
+        ? post.youtube_conn_id || ""
+        : post.conn_id || tiktokConnId || "")
   ).trim();
   let conn;
   let accessToken;
@@ -814,6 +889,9 @@ async function publishContentAction(ctx, body) {
     ...(p.thumbnail_url !== undefined ? { thumbnail_url: p.thumbnail_url } : {}),
     ...(p.carousel_urls !== undefined ? { carousel_urls: p.carousel_urls } : {}),
     ...(p.media_urls !== undefined ? { media_urls: p.media_urls } : {}),
+    ...(p.tiktok_options !== undefined
+      ? { tiktok_options: p.tiktok_options }
+      : {}),
   };
   const result = await publishOne(ctx, post, {
     connId: pick(p, "conn_id", "youtube_conn_id"),
@@ -881,7 +959,24 @@ export async function publishNow(ctx, request, body) {
     youtube_conn_id: body.youtube_conn_id || (row && row.youtube_conn_id) || "",
     carousel_urls: body.carousel_urls,
     media_urls: body.media_urls,
+    /* Panel TikTok composer: opsi pilihan user saat ini menang
+     * atas yang tersimpan; tanpa keduanya baris lama jalur legacy. */
+    tiktok_options:
+      body.tiktok_options !== undefined
+        ? body.tiktok_options
+        : (row && row.tiktok_options) || null,
   };
+  if (platform === "TikTok" && body.tiktok_options !== undefined) {
+    const optionsError = validateTikTokOptions(
+      normalizeTikTokOptions(body.tiktok_options) || { privacy_level: "" }
+    );
+    if (optionsError) {
+      return publishFail("tiktok_options_tidak_valid", {
+        publish_error: optionsError,
+        retryable: false,
+      });
+    }
+  }
   if (platform === "YouTube" && !post.video_url) return publishFail("video_kosong");
   if (platform === "TikTok" && !post.video_url) return publishFail("video_kosong");
   if (platform === "Threads" && !String(post.caption).trim()) return publishFail("caption_kosong");
@@ -972,6 +1067,7 @@ export async function youtubeDirectComplete(ctx, request, body) {
 
 export const actions = {
   publish_content: publishContentAction,
+  tiktok_creator_info: tiktokCreatorInfo,
   mark_publish_result: (ctx, body) => markPublishResult(ctx, body),
   get_youtube_source: getYouTubeSource,
   get_large_upload_queue: getLargeUploadQueue,

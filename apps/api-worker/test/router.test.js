@@ -58,13 +58,14 @@ test("handler yang throw jadi {success:false,error} 500", async () => {
   assert.deepEqual(r.body, { success: false, error: "boom" });
 });
 
-test("cakupan: 87 action terdaftar (81 sebelumnya + 6 otomasi keyword komentar)", () => {
-  assert.equal(Object.keys(ACTIONS).length, 87);
+test("cakupan: 88 action terdaftar (87 sebelumnya + tiktok_creator_info)", () => {
+  assert.equal(Object.keys(ACTIONS).length, 88);
   for (const name of [
     "bootstrap",
     "due_posts",
     "oauth_tokens",
     "publish_content",
+    "tiktok_creator_info",
     "get_best_time",
     "save_content_metrics",
     "get_profile",
