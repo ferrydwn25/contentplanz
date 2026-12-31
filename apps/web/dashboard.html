@@ -874,11 +874,11 @@
             <div id="view-analytics" class="view-section hidden max-w-6xl mx-auto space-y-6">
                 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                     <div>
-                        <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900">Performa & Insight Retensi</h2>
-                        <p class="text-xs text-gray-500">Data metrik keseluruhan & retensi audiens yang ditarik langsung dari API akun terhubung.</p>
+                        <h2 id="an-page-title" class="text-3xl md:text-4xl font-extrabold text-gray-900 tracking-tight">Semua platform</h2>
+                        <p id="an-page-sub" class="text-sm text-gray-500 mt-1">Performa konten dari API akun terhubung.</p>
                     </div>
                     <button type="button" onclick="fetchLiveAnalytics(true)" id="btn-sync-analytics" class="bg-gray-900 hover:bg-black text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                        <i class="ph ph-chart-line-up"></i> Tarik Data API Terbaru
+                        <i class="ph ph-arrows-clockwise"></i> Sinkronkan
                     </button>
                 </div>
 
@@ -886,7 +886,7 @@
                      #view-analytics. "Semua" = ringkasan gabungan; satu platform
                      = sub-page detail (renderPlatformDetail di js/analytics.js).
                      Data HANYA dari API resmi terhubung + Sheet — tanpa Apify. -->
-                <div class="flex flex-wrap gap-2" role="tablist" aria-label="Pilih platform">
+                <div class="an-segmented" role="tablist" aria-label="Pilih platform">
                     <button type="button" id="an-tab-ALL" onclick="setAnalyticsPlatform('ALL')" class="an-tab an-tab-active">Semua</button>
                     <button type="button" id="an-tab-YouTube" onclick="setAnalyticsPlatform('YouTube')" class="an-tab">YouTube</button>
                     <button type="button" id="an-tab-Instagram" onclick="setAnalyticsPlatform('Instagram')" class="an-tab">Instagram</button>
@@ -1061,7 +1061,7 @@
                         </div>
                         <div>
                             <label class="apple-label">Platform</label>
-                            <div class="flex flex-wrap gap-2" role="tablist" aria-label="Pilih platform">
+                            <div class="an-segmented" role="tablist" aria-label="Pilih platform">
                                 <button type="button" id="ideas-tab-ALL" onclick="setIdeasPlatform('ALL')" class="ideas-tab ideas-tab-active">Semua</button>
                                 <button type="button" id="ideas-tab-tiktok" onclick="setIdeasPlatform('tiktok')" class="ideas-tab">TikTok</button>
                                 <button type="button" id="ideas-tab-instagram" onclick="setIdeasPlatform('instagram')" class="ideas-tab">Instagram</button>

@@ -424,7 +424,8 @@
             const overview = document.getElementById('an-overview');
             const detail = document.getElementById('an-platform-detail');
             const platform = anGetPlatform();
-            if (overview) overview.classList.toggle('hidden', platform !== AN_ALL);
+            if (overview) overview.classList.add('hidden'); /* blok adm di an-insight menggantikan ringkasan lama */
+            const pt=document.getElementById('an-page-title'); if(pt) pt.innerText = platform===AN_ALL ? 'Semua platform' : platform;
             if (detail) detail.classList.toggle('hidden', platform === AN_ALL);
             const selected = anRenderAccountFilter(s, platform);
             renderInsight(s, platform, selected);
@@ -964,7 +965,7 @@
                 const j = await res.json();
                 if (!document.getElementById('an-yt-retention')) return;
                 if (!j.available) {
-                    el.innerHTML = `<span class="text-amber-600 font-semibold">${esc(j.note || 'Data retensi belum tersedia.')}</span>` +
+            el.innerHTML = `<span class="text-amber-600 font-semibold">${esc(j.note || 'Data retensi belum tersedia.')}</span>` +
                         (j.needsReconnect ? ' Buka panel Hubungkan Akun, lalu hubungkan ulang YouTube-nya.' : '');
                     return;
                 }
@@ -1079,6 +1080,18 @@
         function anPostSort(v) { state._anPostSort = v; state._anPostPage = 0; renderAnalyticsDashboard(); }
         function anPostPage(n) { state._anPostPage = n; renderAnalyticsDashboard(); }
 
+        const AN_PLAT_COLOR = { TikTok: '#0F766E', Instagram: '#9333EA', YouTube: '#DC2626', Threads: '#111827' };
+        function anDeltaPill(cur, prev) {
+            if (cur === null || prev === null || prev === undefined) return '<span class="an-pill an-pill-flat">snapshot belum cukup</span>';
+            if (!prev) return cur ? '<span class="an-pill">↗ baru</span>' : '<span class="an-pill an-pill-flat">—</span>';
+            const pct = ((cur - prev) / prev) * 100;
+            const cls = pct > 0 ? '' : pct < 0 ? 'an-pill-down' : 'an-pill-flat';
+            const arrow = pct > 0 ? '↗' : pct < 0 ? '↘' : '→';
+            return `<span class="an-pill ${cls}">${arrow} ${pct > 0 ? '+' : ''}${esc(pct.toFixed(1).replace('.', ','))}%</span>`;
+        }
+        function anAcctSearch(v) { state._anAcctQuery = v; renderAnalyticsDashboard(); }
+        function anPostMode(v) { state._anPostMode = v; renderAnalyticsDashboard(); }
+
         function renderInsight(s, platform, selected) {
             const el = document.getElementById('an-insight');
             if (!el) return;
@@ -1093,9 +1106,10 @@
                 if (f && !f.value) f.value = range.from;
                 if (t && !t.value) t.value = range.to;
             }
+            const sub=document.getElementById('an-page-sub'); if(sub) sub.innerText = `${anFmtDay(range.from)} – ${anFmtDay(range.to)}, dibandingkan dengan ${anFmtDay(range.prevFrom)} – ${anFmtDay(range.prevTo)}`;
             const note = document.getElementById('an-range-note');
             if (note) note.innerText = `Periode ${anFmtDay(range.from)} – ${anFmtDay(range.to)} (${range.len} hari) · pembanding ${anFmtDay(range.prevFrom)} – ${anFmtDay(range.prevTo)}. `
-                + 'Periode menyaring konten yang terbit di rentang itu (views = seumur hidup konten dari API, bukan views harian akun); pool konten terhitung dari API, klik Tarik Data API Terbaru untuk menyegarkan.';
+                + 'Periode menyaring konten yang terbit di rentang itu (views = seumur hidup konten dari API, bukan views harian akun); klik Sinkronkan untuk menyegarkan.';
 
             const poolAll = anFilterPosts((s.topPosts || []).filter(r => platform === AN_ALL || String(r.platform) === platform), selected);
             const cur = poolAll.filter(r => anInRange(r, range.from, range.to));
@@ -1110,24 +1124,31 @@
             };
             const igCur = cur.filter(r => r.platform === 'Instagram');
             const igPrev = prev.filter(r => r.platform === 'Instagram');
+            const follTotal = selected ? selected.followers : (s.totalFollowers || null);
+            const follGainCur = follGain(follCurSeries);
             const metrics = [
-                { key: 'views', label: 'Views', cur: anSum(cur, 'views'), prev: anSum(prev, 'views') },
+                { key: 'views', label: 'Views', cur: anSum(cur, 'views'), prev: anSum(prev, 'views'),
+                  extra: AN_PLATFORMS.filter(pl => platform === AN_ALL || pl === platform).map(pl => {
+                      const v = anSum(cur.filter(r => r.platform === pl), 'views');
+                      return v ? `<span class="mr-3 whitespace-nowrap"><span class="an-dot" style="background:${AN_PLAT_COLOR[pl]}"></span>${esc(pl)} ${esc(anShort(v))}</span>` : '';
+                  }).join('') },
                 { key: 'engagement', label: 'Interaksi', cur: anSum(cur, 'engagement'), prev: anSum(prev, 'engagement') },
-                { key: 'followers', label: 'Pengikut baru (snapshot)', cur: follGain(follCurSeries), prev: follGain(follPrevSeries) },
+                { key: 'followers', label: 'Pengikut', cur: follTotal, prev: (follTotal !== null && follGainCur !== null) ? follTotal - follGainCur : null,
+                  extra: follGainCur !== null ? `<span class="text-xs text-gray-400">${follGainCur >= 0 ? '+' : ''}${esc(anFmt(follGainCur))} di periode ini (snapshot)</span>` : '<span class="text-xs text-gray-400">snapshot belum cukup untuk pengikut baru</span>' },
                 { key: 'posts', label: 'Post tayang', cur: cur.length, prev: prev.length }
             ];
             if (igCur.length || igPrev.length) metrics.push({ key: 'reach', label: 'Reach (Instagram)', cur: anSum(igCur, 'views'), prev: anSum(igPrev, 'views') });
+            metrics.push({ key: 'er', label: 'Engagement Rate', cur: anSum(cur,'views') ? +(anSum(cur,'engagement')/anSum(cur,'views')*100).toFixed(2) : null,
+                prev: anSum(prev,'views') ? +(anSum(prev,'engagement')/anSum(prev,'views')*100).toFixed(2) : null, suffix: '%' });
             if (!metrics.some(m => m.key === state.analyticsMetric)) state.analyticsMetric = 'views';
             const active = state.analyticsMetric;
-
-            const cards = metrics.map(m => {
-                const d = (m.cur === null || m.prev === null) ? { txt: 'snapshot belum cukup', cls: 'text-gray-400' } : anDelta(m.cur, m.prev);
-                return `<button type="button" onclick="setAnalyticsMetric('${m.key}')" class="apple-card p-4 text-left" style="cursor:pointer;${active === m.key ? 'outline:2px solid #007AFF;outline-offset:-2px' : ''}">
-                    <p class="text-[11px] font-bold text-gray-400 uppercase">${esc(m.label)}</p>
-                    <h3 class="text-2xl font-extrabold mt-1">${m.cur === null ? '—' : esc(anFmt(m.cur))}</h3>
-                    <p class="text-[11px] font-bold ${d.cls} mt-1">${esc(d.txt)} <span class="text-gray-400 font-semibold">vs pembanding${m.prev !== null ? ' (' + esc(anFmt(m.prev)) + ')' : ''}</span></p>
-                </button>`;
-            }).join('');
+            const cards = metrics.map(m => `
+                <button type="button" onclick="setAnalyticsMetric('${m.key}')" class="an-kpi ${active === m.key ? 'an-kpi-active' : ''}">
+                    <p class="an-kpi-label">${esc(m.label)}</p>
+                    <p class="an-kpi-val">${m.cur === null || m.cur === undefined ? '—' : esc(anFmt(m.cur)) + (m.suffix || '')}</p>
+                    <p class="mt-1">${anDeltaPill(m.cur, m.prev)}</p>
+                    ${m.extra ? `<p class="mt-2 text-xs text-gray-500 leading-relaxed">${m.extra}</p>` : ''}
+                </button>`).join('');
 
             /* Seri harian dua periode, sejajar per urutan hari. */
             const daily = (rows, from, len, field) => {
@@ -1138,7 +1159,7 @@
             let curSeries, prevSeries;
             if (active === 'followers') { curSeries = follCurSeries; prevSeries = follPrevSeries; }
             else if (active === 'reach') { curSeries = daily(igCur, range.from, range.len, 'views'); prevSeries = daily(igPrev, range.prevFrom, range.len, 'views'); }
-            else { curSeries = daily(cur, range.from, range.len, active); prevSeries = daily(prev, range.prevFrom, range.len, active); }
+            else { const f = active === 'er' ? 'engagement' : active; curSeries = daily(cur, range.from, range.len, f); prevSeries = daily(prev, range.prevFrom, range.len, f); }
             const labels = curSeries.map((_, i) => anAddDays(range.from, i).slice(5));
 
             /* Asal views: konten baru (terbit di periode) vs lama. */
@@ -1154,17 +1175,31 @@
                 return v > 0 && has ? (anSum(rows, field) / v) * 1000 : null;
             };
             const erOf = rows => { const v = anSum(rows, 'views'); return v > 0 ? (anSum(rows, 'engagement') / v) * 100 : null; };
-            const behind = [
-                ['ER', erOf(cur), erOf(prev), '%'],
-                ['Like / 1.000 views', per1000(cur, 'likes'), per1000(prev, 'likes'), ''],
-                ['Komen / 1.000 views', per1000(cur, 'comments'), per1000(prev, 'comments'), ''],
-                ['Share / 1.000 views', per1000(cur, 'shares'), per1000(prev, 'shares'), ''],
-                ['Simpan / 1.000 views', null, null, '']
-            ].map(([label, c, p, unit]) => {
-                if (c === null) return `<div class="flex justify-between py-2 border-b border-gray-50 text-xs"><span class="text-gray-500">${esc(label)}</span><span class="text-gray-400 font-semibold">tidak tersedia dari API</span></div>`;
-                const d = p === null ? { txt: '—', cls: 'text-gray-400' } : anDelta(c, p);
-                return `<div class="flex justify-between py-2 border-b border-gray-50 text-xs"><span class="text-gray-500">${esc(label)}</span><span><strong>${esc(c.toFixed(1).replace('.', ','))}${unit}</strong> <span class="font-bold ${d.cls}">${esc(d.txt)}</span></span></div>`;
-            }).join('');
+            const sumField = (rows, f) => rows.some(r => r[f] !== null && r[f] !== undefined) ? anSum(rows, f) : null;
+            const behindItems = [
+                ['♡ Like', sumField(cur, 'likes'), sumField(prev, 'likes')],
+                ['💬 Komen', sumField(cur, 'comments'), sumField(prev, 'comments')],
+                ['↗ Share', sumField(cur, 'shares'), sumField(prev, 'shares')],
+                ['🔖 Simpan', null, null]
+            ];
+            const engTotal = anSum(cur, 'engagement');
+            const behind = behindItems.map(([label, c, pv]) => `
+                <div class="an-behind">
+                    <p class="text-sm text-gray-600 font-semibold">${esc(label)}</p>
+                    <p class="text-2xl md:text-3xl font-extrabold mt-1">${c === null ? '—' : esc(anFmt(c))} ${c !== null ? anDeltaPill(c, pv) : ''}</p>
+                    <p class="text-xs text-gray-400 mt-1">${c === null ? 'tidak tersedia dari API yang terhubung' : `sebelumnya ${esc(anFmt(pv || 0))} · ${engTotal ? esc((c / engTotal * 100).toFixed(1).replace('.', ',')) : '0'}% dari interaksi`}</p>
+                </div>`).join('');
+            const retRows = cur.filter(r => parseFloat(r.retention) > 0);
+            const retAvg = retRows.length ? Math.round(retRows.reduce((a, r) => a + parseFloat(r.retention), 0) / retRows.length) : null;
+            const retReal = retRows.length && retRows.every(r => r.retentionEstimated === false);
+            const donut = retAvg === null ? '' : `
+                <div class="flex items-center gap-5 p-5">
+                    <div style="width:96px;height:96px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:conic-gradient(#2563EB ${retAvg * 3.6}deg,#EEF0F3 0)">
+                        <div style="width:72px;height:72px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:800">${retAvg}%</div>
+                    </div>
+                    <div><p class="text-2xl font-extrabold">${retAvg}% ${retReal ? 'retensi asli' : 'est. retensi'}</p>
+                    <p class="text-xs text-gray-400 mt-1">rata-rata % ditonton dari ${retRows.length} konten terhitung${retReal ? ' (YouTube Analytics)' : ' (estimasi dari ER, bukan data platform)'}.</p></div>
+                </div>`;
 
             /* Rata-rata views per format & durasi. */
             const avgBy = (rows, keyFn) => {
@@ -1173,10 +1208,12 @@
                 return Object.entries(groups).map(([k, v]) => ({ k, n: v.length, avg: Math.round(v.reduce((a, b) => a + b, 0) / v.length) }))
                     .sort((a, b) => b.avg - a.avg);
             };
-            const barRows = list => list.length ? list.map(g => {
+            const barRows = (list, prevList) => list.length ? list.map(g => {
                 const max = Math.max.apply(null, list.map(x => x.avg)) || 1;
-                return `<div class="py-1.5"><div class="flex justify-between text-xs mb-1"><span class="font-semibold">${esc(g.k)} <span class="text-gray-400">(${g.n} post)</span></span><strong>${esc(anFmt(g.avg))} views</strong></div>
-                    <div class="an-demo-track"><div class="an-demo-fill" style="width:${Math.round((g.avg / max) * 100)}%"></div></div></div>`;
+                const pv = prevList ? (prevList.find(x => x.k === g.k) || {}).avg : null;
+                return `<div class="py-2"><div class="flex justify-between items-baseline gap-2 text-sm mb-1"><span class="font-semibold">${esc(g.k)} <span class="text-gray-400 font-normal">(${g.n} post)</span></span><span><strong class="text-base">${esc(anFmt(g.avg))}</strong> ${pv ? anDeltaPill(g.avg, pv) : ''}</span></div>
+                    ${pv ? `<p class="text-[11px] text-gray-400 mb-1">sebelumnya ${esc(anFmt(pv))}</p>` : ''}
+                    <div class="an-sharebar" style="height:26px;border-radius:8px;background:#E0E7FF"><div style="width:${Math.round((g.avg / max) * 100)}%;background:#C7D2FE;border-radius:8px"></div></div></div>`;
             }).join('') : '<p class="text-xs text-gray-400 py-2">Belum ada konten di periode ini.</p>';
             const durBucket = r => {
                 const d = anNum(r.durationSec); if (!d) return null;
@@ -1238,35 +1275,66 @@
             const page = Math.min(state._anPostPage || 0, pages - 1);
             const pageRows = tableRows.slice(page * pageSize, page * pageSize + pageSize);
             state._anTablePool = pageRows;
+            const postMode = state._anPostMode === 'cloud' ? 'cloud' : 'table';
+            const cloudMax = Math.max(1, ...pageRows.map(r => anNum(r.views)));
+            const cloudHtml = pageRows.length ? `<div class="an-cloud">${pageRows.map((r, i) => {
+                const sz = Math.round(72 + 110 * Math.sqrt(anNum(r.views) / cloudMax));
+                return `<button type="button" class="an-cloud-item" style="width:${sz}px;height:${Math.round(sz * 1.3)}px" title="${esc(r.title || '')} · ${esc(anFmt(r.views))} views" onclick="anOpenContent(${i},'_anTablePool')">
+                    ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+                    <span class="absolute bottom-1 left-1 text-[10px] font-extrabold text-white bg-black/55 rounded-full px-2 py-0.5">${esc(anShort(r.views))}</span></button>`;
+            }).join('')}</div><p class="text-[11px] text-gray-400 mt-2">Ukuran thumbnail sebanding akar views. Klik untuk embed + detail.</p>`
+                : '<p class="text-xs text-gray-400 py-4">Tidak ada post yang cocok di periode ini.</p>';
             const tableHtml = `
+                <div class="flex flex-wrap items-center gap-3 mb-3">
+                    <h4 class="font-bold text-lg text-gray-900 mr-auto">Semua post</h4>
+                    <div class="an-segmented" style="min-width:240px">
+                        <button type="button" class="an-tab an-tab-active">Semua</button>
+                        <button type="button" class="an-tab" disabled style="opacity:.45;cursor:not-allowed" title="Badge Ads / organik-iklan tidak disediakan API platform">Ads</button>
+                        <button type="button" class="an-tab" disabled style="opacity:.45;cursor:not-allowed" title="Badge Ads / organik-iklan tidak disediakan API platform">Organik</button>
+                    </div>
+                </div>
+                <p class="text-[11px] text-gray-400 mb-3">Filter Ads/Organik tidak tersedia: API platform tidak memberi tahu konten mana yang diiklankan.</p>
+                <input type="search" placeholder="Cari caption…" value="${esc(state._anPostQuery || '')}" oninput="anPostSearch(this.value)" class="apple-input mb-3" style="padding:11px 14px;font-size:14px;border-radius:12px">
                 <div class="flex flex-wrap gap-2 mb-3">
-                    <input type="search" placeholder="Cari caption…" value="${esc(state._anPostQuery || '')}" oninput="anPostSearch(this.value)" class="apple-input" style="width:auto;flex:1;min-width:160px;padding:7px 10px;font-size:12px">
-                    <select onchange="anPostFormat(this.value)" class="apple-input" style="width:auto;padding:7px 10px;font-size:12px;font-weight:700">
+                    <label class="text-sm text-gray-500 flex items-center gap-2">Format
+                    <select onchange="anPostFormat(this.value)" class="apple-input" style="width:auto;padding:9px 12px;font-size:13px;font-weight:700">
                         <option value="ALL">Semua format</option>
                         ${formats.map(f => `<option value="${esc(f)}" ${fmtFilter === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}
-                    </select>
-                    <select onchange="anPostSort(this.value)" class="apple-input" style="width:auto;padding:7px 10px;font-size:12px;font-weight:700">
-                        <option value="views" ${sortBy === 'views' ? 'selected' : ''}>Views terbanyak</option>
-                        <option value="engagement" ${sortBy === 'engagement' ? 'selected' : ''}>Interaksi terbanyak</option>
-                        <option value="er" ${sortBy === 'er' ? 'selected' : ''}>ER tertinggi</option>
+                    </select></label>
+                    <label class="text-sm text-gray-500 flex items-center gap-2">Urutkan
+                    <select onchange="anPostSort(this.value)" class="apple-input" style="width:auto;padding:9px 12px;font-size:13px;font-weight:700">
+                        <option value="views" ${sortBy === 'views' ? 'selected' : ''}>Views</option>
+                        <option value="engagement" ${sortBy === 'engagement' ? 'selected' : ''}>Interaksi</option>
+                        <option value="er" ${sortBy === 'er' ? 'selected' : ''}>ER</option>
                         <option value="date" ${sortBy === 'date' ? 'selected' : ''}>Terbaru</option>
-                    </select>
+                    </select></label>
+                    <div class="an-segmented ml-auto">
+                        <button type="button" class="an-tab ${postMode === 'table' ? 'an-tab-active' : ''}" onclick="anPostMode('table')">Tabel</button>
+                        <button type="button" class="an-tab ${postMode === 'cloud' ? 'an-tab-active' : ''}" onclick="anPostMode('cloud')">Awan video</button>
+                    </div>
                 </div>
-                <div class="overflow-x-auto"><table class="w-full text-left text-xs">
-                    <thead class="bg-gray-50 text-gray-500 uppercase font-bold border-b border-gray-100"><tr>
-                        <th class="p-3">Konten</th><th class="p-3">Status</th><th class="p-3">Tanggal</th><th class="p-3">Views</th><th class="p-3">Interaksi</th><th class="p-3">ER</th>
+                ${postMode === 'cloud' ? cloudHtml : `
+                <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+                    <thead class="text-gray-500 border-b border-gray-100"><tr>
+                        <th class="py-3 pr-3 font-semibold">Post</th><th class="py-3 pr-3 font-semibold">Tayang</th><th class="py-3 pr-3 font-semibold text-right">Views</th><th class="py-3 font-semibold">Status</th>
                     </tr></thead>
                     <tbody class="divide-y divide-gray-100">
                     ${pageRows.length ? pageRows.map((r, i) => `<tr class="hover:bg-gray-50">
-                        <td class="p-3 max-w-xs"><button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
-                        <span class="text-[10px] text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))} · ${esc(r.platform)} · ${esc(r.format || '')}</span></td>
-                        <td class="p-3">${anPrivacyBadge(r)}</td>
-                        <td class="p-3 whitespace-nowrap">${r.date ? esc(new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })) : '—'}</td>
-                        <td class="p-3 font-bold">${esc(anFmt(r.views))}</td>
-                        <td class="p-3">${esc(anFmt(r.engagement))}</td>
-                        <td class="p-3 text-green-600 font-bold">${esc(r.er || '')}</td></tr>`).join('')
-                    : '<tr><td colspan="6" class="p-6 text-center text-gray-400">Tidak ada post yang cocok di periode ini.</td></tr>'}
-                    </tbody></table></div>
+                        <td class="py-3 pr-3"><div class="flex gap-3 items-center">
+                            <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="relative flex-none rounded-lg overflow-hidden bg-gray-900" style="width:52px;height:68px">
+                                ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : ''}
+                                <span class="absolute inset-0 flex items-center justify-center text-white text-sm">▶</span></button>
+                            <div class="min-w-0">
+                                <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
+                                <div class="flex items-center gap-1.5 mt-1 flex-wrap"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(r.format || r.platform)}</span>
+                                <span class="text-[11px] text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))} · ${esc(r.platform)}</span>
+                                ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600 text-xs">↗</a>` : ''}</div>
+                            </div></div></td>
+                        <td class="py-3 pr-3 whitespace-nowrap text-gray-600">${r.date ? esc(new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : '—'}</td>
+                        <td class="py-3 pr-3 text-right font-bold whitespace-nowrap">${esc(anFmt(r.views))}<span class="block text-[11px] font-semibold text-gray-400">ER ${esc(r.er || '-')}</span></td>
+                        <td class="py-3">${anPrivacyBadge(r)}</td></tr>`).join('')
+                    : '<tr><td colspan="4" class="p-6 text-center text-gray-400">Tidak ada post yang cocok di periode ini.</td></tr>'}
+                    </tbody></table></div>`}
                 <div class="flex items-center justify-between mt-3 text-xs">
                     <span class="text-gray-400">${tableRows.length} post · halaman ${page + 1}/${pages}</span>
                     <span class="flex gap-2">
@@ -1275,53 +1343,181 @@
                     </span>
                 </div>`;
 
+                    /* ===== Blok pola adm Performa Konten ===== */
+            const platsInScope = AN_PLATFORMS.filter(pl => platform === AN_ALL || pl === platform);
+            /* Views per hari stacked per platform (konten terbit per hari). */
+            const stackDays = [];
+            for (let i = 0; i < range.len; i++) stackDays.push(anAddDays(range.from, i));
+            const stackData = stackDays.map(day => {
+                const by = {};
+                cur.filter(r => anPostDay(r) === day).forEach(r => { by[r.platform] = (by[r.platform] || 0) + anNum(r.views); });
+                return by;
+            });
+            const stackMax = Math.max(1, ...stackData.map(by => Object.values(by).reduce((a, b) => a + b, 0)));
+            const freshNote = platsInScope.map(pl => {
+                const dates = poolAll.filter(r => r.platform === pl && r.date).map(r => anPostDay(r)).sort();
+                return dates.length ? `Data ${pl} terbaru konten ${anFmtDay(dates[dates.length - 1])}` : null;
+            }).filter(Boolean).join(', ');
+            const stackHtml = `
+                <div class="an-legend">${platsInScope.map(pl => `<span><span class="an-dot" style="background:${AN_PLAT_COLOR[pl]}"></span>${esc(pl)}</span>`).join('')}</div>
+                <div class="an-stack">${stackData.map((by, i) => {
+                    const tot = Object.values(by).reduce((a, b) => a + b, 0);
+                    return `<div class="an-stack-col" title="${esc(anFmtDay(stackDays[i]))}: ${esc(anFmt(tot))} views" style="height:${Math.max(tot ? 2 : 0, Math.round(tot / stackMax * 100))}%">${platsInScope.map(pl => by[pl] ? `<div style="height:${Math.round(by[pl] / Math.max(1, tot) * 100)}%;background:${AN_PLAT_COLOR[pl]}"></div>` : '').join('')}</div>`;
+                }).join('')}</div>
+                <div class="flex justify-between text-[11px] text-gray-400 mt-2"><span>${esc(anFmtDay(range.from))}</span><span>${esc(anFmtDay(range.to))}</span></div>
+                <p class="text-xs text-gray-500 mt-3 leading-relaxed">Views konten yang terbit per hari (views seumur hidup dari API, bukan views harian akun). ${esc(freshNote)}${freshNote ? '.' : ''}</p>`;
+            /* Per platform + Dari mana views (baru vs lama; organik/iklan tidak ada). */
+            const platStats = platsInScope.map(pl => ({
+                pl, cur: anSum(cur.filter(r => r.platform === pl), 'views'),
+                prev: anSum(prev.filter(r => r.platform === pl), 'views'),
+                old: anSum(oldPosts.filter(r => r.platform === pl), 'views')
+            })).filter(x => x.cur || x.prev || x.old).sort((a, b) => b.cur - a.cur);
+            const totalCurViews = anSum(cur, 'views'), totalPrevViews = anSum(prev, 'views');
+            const perPlatformHtml = platStats.length ? platStats.map(x => `
+                <div class="an-rowline"><div class="flex-1 min-w-0">
+                    <p class="font-bold text-gray-900"><span class="an-dot" style="background:${AN_PLAT_COLOR[x.pl]}"></span>${esc(x.pl)}</p>
+                    <p class="text-xs text-gray-400">${totalCurViews ? esc((x.cur / totalCurViews * 100).toFixed(1).replace('.', ',')) : '0'}% dari total</p>
+                    <div class="an-sharebar"><div style="width:${totalCurViews ? Math.round(x.cur / totalCurViews * 100) : 0}%"></div></div>
+                </div><div class="text-right"><p class="text-xl font-extrabold">${esc(anFmt(x.cur))}</p>${anDeltaPill(x.cur, x.prev)}</div></div>`).join('')
+                : '<p class="text-sm text-gray-400 py-3">Belum ada konten di periode ini.</p>';
+            const dariManaHtml = `
+                <div class="rounded-2xl p-5 mb-2" style="background:#EFF6FF">
+                    <p class="text-sm text-gray-600">Total ${platStats.length} platform</p>
+                    <p class="text-3xl md:text-4xl font-extrabold mt-1">${esc(anFmt(totViews))} ${anDeltaPill(totalCurViews, totalPrevViews)}</p>
+                    <div class="flex h-3.5 rounded-full overflow-hidden mt-4" style="background:#D97706"><div style="width:${newPct}%;background:#2563EB"></div></div>
+                    <div class="grid grid-cols-2 gap-3 mt-3 text-sm">
+                        <div><p class="text-gray-500"><span class="an-dot" style="background:#2563EB"></span>Konten baru</p><p class="font-extrabold text-lg">${esc(anFmt(newViews))} <span class="text-gray-400 font-semibold text-sm">${newPct}%</span></p></div>
+                        <div><p class="text-gray-500"><span class="an-dot" style="background:#D97706"></span>Konten lama</p><p class="font-extrabold text-lg">${esc(anFmt(oldViews))} <span class="text-gray-400 font-semibold text-sm">${100 - newPct}%</span></p></div>
+                    </div>
+                </div>
+                ${platStats.map(x => {
+                    const tot = x.cur + x.old, pct = tot ? Math.round(x.cur / tot * 100) : 0;
+                    return `<div class="py-4 border-b border-gray-100">
+                        <div class="flex justify-between items-baseline gap-3"><p class="font-bold"><span class="an-dot" style="background:${AN_PLAT_COLOR[x.pl]}"></span>${esc(x.pl)}</p>
+                        <p class="text-right"><strong class="text-lg">${esc(anFmt(tot))}</strong> ${anDeltaPill(x.cur, x.prev)}<span class="block text-[11px] text-gray-400">${totViews ? esc((tot / totViews * 100).toFixed(1).replace('.', ',')) : '0'}% dari total</span></p></div>
+                        <div class="flex h-2.5 rounded-full overflow-hidden mt-2" style="background:#D97706"><div style="width:${pct}%;background:#2563EB"></div></div>
+                        <div class="grid grid-cols-2 gap-3 mt-2 text-xs">
+                            <div><p class="text-gray-500">Konten baru</p><p class="font-bold text-sm">${esc(anFmt(x.cur))} <span class="text-gray-400">${pct}%</span></p></div>
+                            <div><p class="text-gray-500">Konten lama</p><p class="font-bold text-sm">${esc(anFmt(x.old))} <span class="text-gray-400">${100 - pct}%</span></p></div>
+                        </div></div>`;
+                }).join('')}
+                <p class="text-[11px] text-gray-400 mt-3 leading-relaxed">Adm membagi organik vs iklan; API platform tidak menyediakan pembagian itu, jadi di sini dibagi konten baru (terbit di periode) vs lama. Badge Ads juga tidak ditampilkan.</p>`;
+            /* Post teratas per platform: #1 besar + 2-4 baris, ×rata-rata. */
+            state._anTopPool = [];
+            const topPerPlatformHtml = platsInScope.map(pl => {
+                const rows = cur.filter(r => r.platform === pl).slice().sort((a, b) => anNum(b.views) - anNum(a.views)).slice(0, 4);
+                if (!rows.length) return '';
+                const avg = cur.filter(r => r.platform === pl).reduce((a, r) => a + anNum(r.views), 0) / Math.max(1, cur.filter(r => r.platform === pl).length);
+                const mult = r => avg > 0 ? (anNum(r.views) / avg) : null;
+                const multTxt = r => { const m = mult(r); return m === null ? '' : `${(m >= 10 ? Math.round(m) : m.toFixed(1).replace('.', ','))}× rata-rata post`; };
+                const idx = r => { state._anTopPool.push(r); return state._anTopPool.length - 1; };
+                const first = rows[0], fi = idx(first);
+                return `<div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900 mb-4"><span class="an-dot" style="background:${AN_PLAT_COLOR[pl]}"></span>${esc(pl)}</h4>
+                    <div class="an-top1">
+                        <button type="button" class="an-thumb" onclick="anOpenContent(${fi},'_anTopPool')">
+                            ${first.thumbnail ? `<img src="${esc(first.thumbnail)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+                            <span class="absolute inset-0 flex items-center justify-center text-white text-2xl">▶</span>
+                            <span class="absolute bottom-2 left-2 text-xl font-extrabold text-white drop-shadow">1</span>
+                        </button>
+                        <div class="min-w-0">
+                            <p class="text-3xl font-extrabold">${esc(anFmt(first.views))} <span class="text-sm font-semibold text-gray-400">views</span></p>
+                            <p class="mt-1"><span class="an-pill" style="background:#EFF6FF;color:#2563EB">${esc(multTxt(first))}</span> ${anPrivacyBadge(first)}</p>
+                            <button type="button" onclick="anOpenContent(${fi},'_anTopPool')" class="text-left font-medium text-gray-900 mt-2" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(first.title || '(tanpa judul)')}</button>
+                            <p class="text-xs text-gray-400 mt-1">@${esc(String(first.username || '').replace(/^@/, ''))}${first.date ? ' · ' + esc(new Date(first.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>
+                        </div>
+                    </div>
+                    ${rows.slice(1).map((r, i) => { const ri = idx(r); return `
+                    <div class="flex items-center gap-3 py-3 border-t border-gray-100 mt-3">
+                        <span class="text-lg font-extrabold text-gray-400 w-5">${i + 2}</span>
+                        <button type="button" onclick="anOpenContent(${ri},'_anTopPool')" class="relative flex-none rounded-lg overflow-hidden bg-gray-900" style="width:52px;height:68px">
+                            ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : ''}
+                            <span class="absolute inset-0 flex items-center justify-center text-white text-sm">▶</span></button>
+                        <div class="flex-1 min-w-0">
+                            <button type="button" onclick="anOpenContent(${ri},'_anTopPool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
+                            <p class="text-xs text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))}</p>
+                        </div>
+                        ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600">↗</a>` : ''}
+                        <div class="text-right"><p class="font-extrabold">${esc(anShort(r.views))}</p><p class="text-[11px] text-gray-400">${esc(multTxt(r))}</p></div>
+                    </div>`; }).join('')}
+                </div>`;
+            }).join('');
+            /* Per akun: cari akun + brand + views bar (periode). */
+            const acctQ = String(state._anAcctQuery || '').toLowerCase();
+            const acctRows = anAccountsInScope(s, platform).map(a => ({
+                a, views: anSum(cur.filter(r => anRowAccountKey(r) === a.key), 'views')
+            })).filter(x => !acctQ || String(x.a.username).toLowerCase().includes(acctQ) || String(x.a.brand_name || '').toLowerCase().includes(acctQ))
+              .sort((x, y) => y.views - x.views);
+            const acctMax = Math.max(1, ...acctRows.map(x => x.views));
+            const perAkunHtml = `
+                <div class="flex flex-wrap items-center gap-3 mb-2">
+                    <h4 class="font-bold text-lg text-gray-900 mr-auto">Per akun</h4>
+                    <input type="search" placeholder="Cari akun…" value="${esc(state._anAcctQuery || '')}" oninput="anAcctSearch(this.value)" class="apple-input" style="width:auto;min-width:200px;padding:10px 14px;font-size:14px;border-radius:12px">
+                </div>
+                <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+                    <thead class="text-gray-500 border-b border-gray-100"><tr><th class="py-3 pr-3 font-semibold">Akun</th><th class="py-3 pr-3 font-semibold">Brand</th><th class="py-3 font-semibold text-right">Views periode</th></tr></thead>
+                    <tbody class="divide-y divide-gray-100">
+                    ${acctRows.length ? acctRows.map(({ a, views }) => `<tr class="hover:bg-gray-50" style="cursor:pointer" onclick="setAnalyticsAccount('${esc(selected && selected.key === a.key ? 'ALL' : a.key)}')" title="Klik untuk filter akun ini">
+                        <td class="py-3 pr-3"><span class="an-dot" style="background:${AN_PLAT_COLOR[a.platform]}"></span><strong>${esc(a.username)}</strong><span class="block text-xs text-gray-400">@${esc(String(a.username).replace(/^@/, ''))} · ${esc(a.platform)}${a.connected ? '' : ' · Offline'}</span></td>
+                        <td class="py-3 pr-3 text-gray-600">${esc(a.brand_name || '-')}</td>
+                        <td class="py-3 text-right"><strong>${esc(anFmt(views))}</strong><div class="an-sharebar" style="width:140px;margin-left:auto"><div style="width:${Math.round(views / acctMax * 100)}%"></div></div></td></tr>`).join('')
+                    : '<tr><td colspan="3" class="p-6 text-center text-gray-400">Tidak ada akun yang cocok.</td></tr>'}
+                    </tbody></table></div>
+                <p class="text-[11px] text-gray-400 mt-2">${acctRows.length} akun · klik baris untuk filter akun itu. Negara tidak tersedia dari API, jadi kolomnya brand.</p>`;
+            const aiInsights = (s.insights || []).slice(0, 4);
+            const aiHtml = `
+                <div class="rounded-2xl p-5" style="border:1.5px solid #93C5FD;background:linear-gradient(180deg,#EFF6FF,#fff)">
+                    <p class="font-bold text-lg text-gray-900">✦ Analisa AI</p>
+                    <p class="text-sm text-gray-600 mt-1">Apa yang naik dan penyebabnya, apa yang turun, dan apa yang harus diperbaiki.</p>
+                    ${aiInsights.length ? `<ul class="mt-3 space-y-2 text-sm text-gray-700">${aiInsights.map(t => `<li class="leading-relaxed">• ${esc(t)}</li>`).join('')}</ul>` : '<p class="text-sm text-gray-400 mt-3">Klik Sinkronkan untuk menarik data API terbaru.</p>'}
+                </div>`;
+
             el.innerHTML = `
-                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">${cards}</div>
-                <div class="apple-card p-5">
-                    <h4 class="font-bold text-base text-gray-900 mb-1">${esc(metrics.find(m => m.key === active).label)} per hari</h4>
-                    <p class="text-[11px] text-gray-400 mb-3">Biru = periode ini, abu = pembanding (${esc(anFmtDay(range.prevFrom))} – ${esc(anFmtDay(range.prevTo))}). Klik card metrik di atas untuk ganti seri.</p>
+                ${aiHtml}
+                <div class="an-kpi-grid">${cards}</div>
+                <div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900">Views per hari</h4>
+                    ${stackHtml}
+                    <h4 class="font-bold text-lg text-gray-900 mt-6">Per platform</h4>
+                    <div class="an-rowline"><span class="text-gray-500">Total</span><span class="text-right"><strong class="text-xl">${esc(anFmt(totalCurViews))}</strong> ${anDeltaPill(totalCurViews, totalPrevViews)}</span></div>
+                    ${perPlatformHtml}
+                </div>
+                <div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900 mb-3">Dari mana ${esc(anFmt(totViews))} views ini</h4>
+                    ${dariManaHtml}
+                </div>
+                <div class="an-card" style="padding:0;overflow:hidden">
+                    <div class="p-5 pb-3"><h4 class="font-bold text-lg text-gray-900">Di balik angkanya</h4>
+                    <p class="text-sm text-gray-500">Naik turunnya dibandingkan dengan ${esc(anFmtDay(range.prevFrom))} – ${esc(anFmtDay(range.prevTo))}.</p></div>
+                    <div class="an-blue" style="margin:0 0 0 0;border-radius:0">
+                        <p class="text-sm opacity-90">Interaksi</p>
+                        <p class="text-4xl font-extrabold mt-1">${esc(anFmt(engTotal))}</p>
+                        <p class="mt-2">${anDeltaPill(engTotal, anSum(prev, 'engagement'))}</p>
+                        <p class="text-sm opacity-90 mt-2">Like, komen, dan share, sebelumnya ${esc(anFmt(anSum(prev, 'engagement')))}</p>
+                    </div>
+                    <div class="an-behind-grid">${behind}</div>
+                    ${donut}
+                </div>
+                <div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900 mb-2">Rata-rata views per format</h4>
+                    ${barRows(avgBy(cur, r => r.format || r.platform), avgBy(prev, r => r.format || r.platform))}
+                    <h4 class="font-bold text-lg text-gray-900 mt-6 mb-2">Rata-rata views per durasi</h4>
+                    ${barRows(avgBy(cur, durBucket), avgBy(prev, durBucket))}
+                    <p class="text-[11px] text-gray-400 mt-2">Durasi dari API YouTube/TikTok; konten tanpa durasi tidak dihitung.</p>
+                </div>
+                <div class="space-y-6">${topPerPlatformHtml}</div>
+                <div class="an-card">${perAkunHtml}</div>
+                <div class="an-card">${tableHtml}</div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="an-card"><h4 class="font-bold text-lg text-gray-900 mb-3">Jam tayang terbaik</h4>${heatHtml}</div>
+                    <div class="an-card"><h4 class="font-bold text-lg text-gray-900 mb-3">Kalender post</h4>${calHtml}</div>
+                </div>
+                <div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900 mb-1">${esc(metrics.find(m => m.key === active).label)} per hari vs pembanding</h4>
+                    <p class="text-[11px] text-gray-400 mb-3">Biru = periode ini, abu putus-putus = pembanding. Klik card KPI di atas untuk ganti seri.</p>
                     <div class="relative h-56"><canvas id="anInsightChart"></canvas></div>
                 </div>
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-2">Asal views: konten baru vs lama</h4>
-                        <div class="flex h-4 rounded-full overflow-hidden bg-gray-100">
-                            <div style="width:${newPct}%;background:#007AFF"></div><div style="width:${100 - newPct}%;background:#D1D5DB"></div>
-                        </div>
-                        <div class="flex justify-between text-xs mt-2">
-                            <span><strong class="text-blue-600">${newPct}%</strong> konten baru (${cur.length} post · ${esc(anFmt(newViews))} views)</span>
-                            <span><strong>${100 - newPct}%</strong> konten lama (${oldPosts.length} post · ${esc(anFmt(oldViews))} views)</span>
-                        </div>
-                        <p class="text-[11px] text-gray-400 mt-2">Komposisi views seumur hidup konten terhitung. Asal views FYP/mengikuti tidak disediakan API platform, jadi tidak ditampilkan.</p>
-                    </div>
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-1">Di balik angkanya</h4>
-                        ${behind}
-                        <p class="text-[11px] text-gray-400 mt-2">Delta vs periode pembanding. Simpan tidak disediakan API yang terhubung.</p>
-                    </div>
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-2">Rata-rata views per format</h4>
-                        ${barRows(avgBy(cur, r => r.format || r.platform))}
-                    </div>
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-2">Rata-rata views per durasi</h4>
-                        ${barRows(avgBy(cur, durBucket))}
-                        <p class="text-[11px] text-gray-400 mt-2">Durasi dari API YouTube/TikTok; konten tanpa durasi tidak dihitung.</p>
-                    </div>
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-3">Jam tayang terbaik</h4>
-                        ${heatHtml}
-                    </div>
-                    <div class="apple-card p-5">
-                        <h4 class="font-bold text-base text-gray-900 mb-3">Kalender post</h4>
-                        ${calHtml}
-                    </div>
-                </div>
-                <div class="apple-card p-5">
-                    <h4 class="font-bold text-base text-gray-900 mb-3">Semua post</h4>
-                    ${tableHtml}
-                </div>
-                <p class="text-[11px] text-gray-400 leading-relaxed">Tidak tersedia dari API platform, jadi tidak ditampilkan: demografi audiens TikTok/Threads, asal views FYP, rata-rata tonton & selesai menonton TikTok, kunjungan profil. Yang tampil hanya data API resmi akun terhubung.</p>`;
+                <p class="text-[11px] text-gray-400 leading-relaxed">Tidak tersedia dari API platform, jadi disembunyikan/dilabeli: badge Ads & pembagian organik-iklan, simpan (TikTok), kunjungan profil, demografi audiens TikTok/Threads, asal views FYP, rata-rata tonton & selesai menonton TikTok. Yang tampil hanya data API resmi akun terhubung.</p>`;
 
             const ctx = document.getElementById('anInsightChart');
             if (ctx && typeof Chart !== 'undefined') {
