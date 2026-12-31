@@ -1287,7 +1287,7 @@
             const tableHtml = `
                 <div class="flex flex-wrap items-center gap-3 mb-3">
                     <h4 class="font-bold text-lg text-gray-900 mr-auto">Semua post</h4>
-                    <div class="an-segmented" style="min-width:240px">
+                    <div class="an-segmented" style="min-width:min(240px,100%)">
                         <button type="button" class="an-tab an-tab-active">Semua</button>
                         <button type="button" class="an-tab" disabled style="opacity:.45;cursor:not-allowed" title="Badge Ads / organik-iklan tidak disediakan API platform">Ads</button>
                         <button type="button" class="an-tab" disabled style="opacity:.45;cursor:not-allowed" title="Badge Ads / organik-iklan tidak disediakan API platform">Organik</button>
@@ -1314,27 +1314,25 @@
                     </div>
                 </div>
                 ${postMode === 'cloud' ? cloudHtml : `
-                <div class="overflow-x-auto"><table class="w-full text-left text-sm">
-                    <thead class="text-gray-500 border-b border-gray-100"><tr>
-                        <th class="py-3 pr-3 font-semibold">Post</th><th class="py-3 pr-3 font-semibold">Tayang</th><th class="py-3 pr-3 font-semibold text-right">Views</th><th class="py-3 font-semibold">Status</th>
-                    </tr></thead>
-                    <tbody class="divide-y divide-gray-100">
-                    ${pageRows.length ? pageRows.map((r, i) => `<tr class="hover:bg-gray-50">
-                        <td class="py-3 pr-3"><div class="flex gap-3 items-center">
-                            <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="relative flex-none rounded-lg overflow-hidden bg-gray-900" style="width:52px;height:68px">
-                                ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : ''}
-                                <span class="absolute inset-0 flex items-center justify-center text-white text-sm">▶</span></button>
-                            <div class="min-w-0">
-                                <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
-                                <div class="flex items-center gap-1.5 mt-1 flex-wrap"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(r.format || r.platform)}</span>
-                                <span class="text-[11px] text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))} · ${esc(r.platform)}</span>
-                                ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600 text-xs">↗</a>` : ''}</div>
-                            </div></div></td>
-                        <td class="py-3 pr-3 whitespace-nowrap text-gray-600">${r.date ? esc(new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : '—'}</td>
-                        <td class="py-3 pr-3 text-right font-bold whitespace-nowrap">${esc(anFmt(r.views))}<span class="block text-[11px] font-semibold text-gray-400">ER ${esc(r.er || '-')}</span></td>
-                        <td class="py-3">${anPrivacyBadge(r)}</td></tr>`).join('')
-                    : '<tr><td colspan="4" class="p-6 text-center text-gray-400">Tidak ada post yang cocok di periode ini.</td></tr>'}
-                    </tbody></table></div>`}
+                <div>
+                    <div class="hidden sm:grid text-gray-500 border-b border-gray-100 text-sm" style="grid-template-columns:52px minmax(0,1fr) auto;gap:12px;padding-bottom:8px">
+                        <span></span><span class="font-semibold">Post</span><span class="font-semibold text-right">Views</span>
+                    </div>
+                    ${pageRows.length ? pageRows.map((r, i) => `<div class="an-post-row hover:bg-gray-50">
+                        <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="relative flex-none rounded-lg overflow-hidden bg-gray-900" style="width:52px;height:68px">
+                            ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : ''}
+                            <span class="absolute inset-0 flex items-center justify-center text-white text-sm">▶</span></button>
+                        <div class="min-w-0">
+                            <button type="button" onclick="anOpenContent(${i},'_anTablePool')" class="an-clamp2 text-left font-medium text-gray-900">${esc(r.title || '(tanpa judul)')}</button>
+                            <div class="flex items-center gap-1.5 mt-1 flex-wrap"><span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${esc(r.format || r.platform)}</span>
+                            ${anPrivacyBadge(r)}
+                            ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600 text-xs">↗</a>` : ''}</div>
+                            <p class="an-meta mt-1">@${esc(String(r.username || '').replace(/^@/, ''))} · ${esc(r.platform)}${r.date ? ' · ' + esc(new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>
+                        </div>
+                        <div class="an-row-views"><p class="font-extrabold">${esc(anFmt(r.views))}</p><span class="an-mult">ER ${esc(r.er || '-')}</span></div>
+                    </div>`).join('')
+                    : '<p class="p-6 text-center text-gray-400 text-sm">Tidak ada post yang cocok di periode ini.</p>'}
+                </div>`}
                 <div class="flex items-center justify-between mt-3 text-xs">
                     <span class="text-gray-400">${tableRows.length} post · halaman ${page + 1}/${pages}</span>
                     <span class="flex gap-2">
@@ -1423,22 +1421,21 @@
                         <div class="min-w-0">
                             <p class="text-3xl font-extrabold">${esc(anFmt(first.views))} <span class="text-sm font-semibold text-gray-400">views</span></p>
                             <p class="mt-1"><span class="an-pill" style="background:#EFF6FF;color:#2563EB">${esc(multTxt(first))}</span> ${anPrivacyBadge(first)}</p>
-                            <button type="button" onclick="anOpenContent(${fi},'_anTopPool')" class="text-left font-medium text-gray-900 mt-2" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(first.title || '(tanpa judul)')}</button>
+                            <button type="button" onclick="anOpenContent(${fi},'_anTopPool')" class="an-clamp3 text-left font-medium text-gray-900 mt-2">${esc(first.title || '(tanpa judul)')}</button>
                             <p class="text-xs text-gray-400 mt-1">@${esc(String(first.username || '').replace(/^@/, ''))}${first.date ? ' · ' + esc(new Date(first.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>
                         </div>
                     </div>
                     ${rows.slice(1).map((r, i) => { const ri = idx(r); return `
-                    <div class="flex items-center gap-3 py-3 border-t border-gray-100 mt-3">
+                    <div class="an-top-row">
                         <span class="text-lg font-extrabold text-gray-400 w-5">${i + 2}</span>
                         <button type="button" onclick="anOpenContent(${ri},'_anTopPool')" class="relative flex-none rounded-lg overflow-hidden bg-gray-900" style="width:52px;height:68px">
                             ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.remove()">` : ''}
                             <span class="absolute inset-0 flex items-center justify-center text-white text-sm">▶</span></button>
                         <div class="flex-1 min-w-0">
-                            <button type="button" onclick="anOpenContent(${ri},'_anTopPool')" class="text-left font-medium text-gray-900" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(r.title || '(tanpa judul)')}</button>
-                            <p class="text-xs text-gray-400">@${esc(String(r.username || '').replace(/^@/, ''))}</p>
+                            <button type="button" onclick="anOpenContent(${ri},'_anTopPool')" class="an-clamp2 text-left font-medium text-gray-900">${esc(r.title || '(tanpa judul)')}</button>
+                            <p class="an-meta mt-0.5">@${esc(String(r.username || '').replace(/^@/, ''))}${r.url ? ` <a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600">↗</a>` : ''}</p>
                         </div>
-                        ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="text-gray-400 hover:text-blue-600">↗</a>` : ''}
-                        <div class="text-right"><p class="font-extrabold">${esc(anShort(r.views))}</p><p class="text-[11px] text-gray-400">${esc(multTxt(r))}</p></div>
+                        <div class="an-row-views"><p class="font-extrabold">${esc(anShort(r.views))}</p><span class="an-mult">${esc(multTxt(r))}</span></div>
                     </div>`; }).join('')}
                 </div>`;
             }).join('');
@@ -1460,7 +1457,7 @@
                     ${acctRows.length ? acctRows.map(({ a, views }) => `<tr class="hover:bg-gray-50" style="cursor:pointer" onclick="setAnalyticsAccount('${esc(selected && selected.key === a.key ? 'ALL' : a.key)}')" title="Klik untuk filter akun ini">
                         <td class="py-3 pr-3"><span class="an-dot" style="background:${AN_PLAT_COLOR[a.platform]}"></span><strong>${esc(a.username)}</strong><span class="block text-xs text-gray-400">@${esc(String(a.username).replace(/^@/, ''))} · ${esc(a.platform)}${a.connected ? '' : ' · Offline'}</span></td>
                         <td class="py-3 pr-3 text-gray-600">${esc(a.brand_name || '-')}</td>
-                        <td class="py-3 text-right"><strong>${esc(anFmt(views))}</strong><div class="an-sharebar" style="width:140px;margin-left:auto"><div style="width:${Math.round(views / acctMax * 100)}%"></div></div></td></tr>`).join('')
+                        <td class="py-3 text-right"><strong>${esc(anFmt(views))}</strong><div class="an-sharebar" style="width:min(140px,26vw);margin-left:auto"><div style="width:${Math.round(views / acctMax * 100)}%"></div></div></td></tr>`).join('')
                     : '<tr><td colspan="3" class="p-6 text-center text-gray-400">Tidak ada akun yang cocok.</td></tr>'}
                     </tbody></table></div>
                 <p class="text-[11px] text-gray-400 mt-2">${acctRows.length} akun · klik baris untuk filter akun itu. Negara tidak tersedia dari API, jadi kolomnya brand.</p>`;
