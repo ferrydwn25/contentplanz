@@ -25,6 +25,8 @@
                                 </div>
                             </div>
                             <div class="text-xs text-gray-600 space-y-1 bg-gray-50 p-3 rounded-xl border border-gray-100">
+                                <p><strong>Voice:</strong> ${esc(b.tone_of_voice || '-')}</p>
+                                <p><strong>Audiens:</strong> ${esc(b.target_audience || '-')}</p>
                                 <p><strong>Suasana:</strong> ${esc(b.mood || '-')}</p>
                                 <p><strong>Gaya Narasi:</strong> ${esc(b.narrative_style || '-')}</p>
                                 <p><strong>Panduan:</strong> ${esc(b.guidelines || '-')}</p>

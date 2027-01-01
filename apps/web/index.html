@@ -22,14 +22,15 @@
 <body>
 <header class="pub-header"><div class="pub-header-in">
 <a class="brand" href="/"><span class="mark">*</span>ContentPlan<span class="dot">.</span></a>
-<nav class="pub-nav"><a href="#features" class="hide-sm">Features</a><a href="#platforms" class="hide-sm">Platforms</a><a href="#tiktok" class="hide-sm">TikTok integration</a><a class="btn-dark" href="/dashboard">Sign in</a></nav>
+<nav class="pub-nav"><a href="#features" class="hide-sm">Features</a><a href="#how" class="hide-sm">How it works</a><a href="#pricing" class="hide-sm">Pricing</a><a href="#faq" class="hide-sm">FAQ</a><a class="btn-dark" href="/dashboard">Sign in</a></nav>
 </div></header>
 <main class="landing">
 <section class="hero">
 <span class="eyebrow">Content planning &amp; publishing, in one place</span>
 <h1>Plan, schedule, publish, and analyze social media content from one dashboard.</h1>
 <p>Contentplanz helps creators and brands manage the TikTok, YouTube, Instagram, and Threads accounts they own or are authorized to manage — across every brand, in a single workspace.</p>
-<div class="actions"><a class="btn-blue" href="/dashboard">Sign in to the dashboard</a><a class="btn-secondary" href="#features">See the features</a></div>
+<div class="actions"><a class="btn-blue" href="/dashboard">Sign in to the dashboard</a><a class="btn-secondary" href="mailto:ferrydwn25@gmail.com?subject=Contentplanz%20access%20request">Request access</a></div>
+<p class="shot-note">Contentplanz is currently free during beta, by invitation. Already invited? Sign in above. New here? Email us to request access — there is no public demo account.</p>
 <figure class="shot shot-hero">
 <img src="/img/landing/calendar.webp" width="1200" height="750" alt="Contentplanz monthly content calendar with scheduled posts across platforms" fetchpriority="high">
 </figure>
@@ -96,6 +97,48 @@
 </div>
 </section>
 
+<section id="how">
+<h2 class="section-title">How it works, in three steps</h2>
+<p class="section-sub">From an empty calendar to published posts, without juggling four apps.</p>
+<div class="steps">
+<div class="step"><div class="num">1</div><h3>Connect your accounts</h3><p>Sign in, create a brand, and connect the TikTok, YouTube, Instagram, and Threads accounts you own or manage. Each platform shows its own consent screen first — see exactly what we ask for below.</p><figure class="shot"><img src="/img/landing/composer.webp" width="1200" height="750" alt="Composer with account picker, caption editor, and live phone preview" loading="lazy"></figure></div>
+<div class="step"><div class="num">2</div><h3>Plan and schedule</h3><p>Write the caption, attach your video or image, pick the account and time slot. Everything lands on one calendar, per brand, with draft-to-published status.</p><figure class="shot"><img src="/img/landing/calendar.webp" width="1200" height="750" alt="Monthly calendar with scheduled posts across platforms" loading="lazy"></figure></div>
+<div class="step"><div class="num">3</div><h3>Publish and analyze</h3><p>Ready posts publish automatically at their slot through each platform's official API. Then compare followers, views, and engagement across every account in one place.</p><figure class="shot"><img src="/img/landing/analytics.webp" width="1200" height="750" alt="Analytics with totals and per-platform breakdowns" loading="lazy"></figure></div>
+</div>
+</section>
+
+<section id="pricing">
+<h2 class="section-title">Pricing</h2>
+<p class="section-sub">Honest and simple: Contentplanz is free while in beta. No card, no hidden charges.</p>
+<div class="pricing">
+<div class="price-card featured">
+<h3>Free (beta)</h3>
+<p class="price">$0</p>
+<p class="price-note">Free during beta, access by invitation.</p>
+<ul>
+<li>Content calendar across multiple brands</li>
+<li>Connect TikTok, YouTube, Instagram, and Threads accounts you manage</li>
+<li>Scheduling and automatic publishing via official platform APIs</li>
+<li>Cross-platform analytics</li>
+<li>Comment automation rules</li>
+<li>Planz AI drafts and MCP access</li>
+</ul>
+<a class="btn-blue" href="mailto:ferrydwn25@gmail.com?subject=Contentplanz%20access%20request">Request access</a>
+</div>
+<div class="price-card">
+<h3>Pro</h3>
+<p class="price">Coming soon</p>
+<p class="price-note">Paid plans are not available yet, so we are not quoting prices we have not set.</p>
+<ul>
+<li>Planned for teams that outgrow the beta</li>
+<li>Details and pricing will be announced here before anything is charged</li>
+<li>Beta users will be told in advance — nothing switches to paid silently</li>
+</ul>
+<a class="btn-secondary" href="#faq">Read the FAQ</a>
+</div>
+</div>
+</section>
+
 <section class="panel" id="tiktok">
 <h2>How the TikTok integration works</h2>
 <p>Contentplanz uses TikTok Login Kit and the Content Posting API. When a user connects TikTok in the dashboard, TikTok shows its own consent screen listing exactly what Contentplanz may access. With the user's permission, Contentplanz can:</p>
@@ -105,20 +148,77 @@
 <li>Publish videos the user creates and schedules in Contentplanz directly to their TikTok profile, or save them as drafts;</li>
 <li>Inspect, edit, or delete posts published through Contentplanz when the user asks.</li>
 </ul>
-<p>Users can disconnect their TikTok account from the dashboard at any time, which revokes Contentplanz's access. Contentplanz never posts content the user did not create and schedule themselves.</p>
+<p>Permissions requested: <span class="scope">user.info.basic</span> <span class="scope">user.info.profile</span> <span class="scope">user.info.stats</span> <span class="scope">video.list</span> <span class="scope">video.publish</span> <span class="scope">video.upload</span></p>
+<p class="limit"><strong>Current limitation:</strong> public TikTok publishing is pending TikTok's Content Posting API audit. Until the audit is approved, TikTok restricts unaudited clients to private-only posts, so scheduled TikTok posts may publish as private (visible only to you) or be saved as drafts. We will update this page when public posting is approved.</p>
+<p>Users can disconnect their TikTok account from the dashboard at any time, which deletes the stored access token and stops all publishing and analytics for that account. You can also revoke access in TikTok's own settings under security / authorized apps. Contentplanz never posts content the user did not create and schedule themselves.</p>
 </section>
 
-<section class="cta">
+<section class="panel" id="youtube">
+<h2>How the YouTube integration works</h2>
+<p>Contentplanz uses Google OAuth and the YouTube Data API v3 plus the YouTube Analytics API. When a user connects a channel, Google shows its own consent screen. With the user's permission, Contentplanz can:</p>
+<ul>
+<li>Upload videos the user creates and schedules in Contentplanz to their own channel, and set title, description, thumbnail, and publish time;</li>
+<li>Read channel and video information (name, subscribers, views) for the analytics pages;</li>
+<li>Read channel analytics reports, including audience retention where available;</li>
+<li>Read and reply to comments on the user's own videos when comment automation is enabled.</li>
+</ul>
+<p>Permissions requested: <span class="scope">youtube.upload</span> <span class="scope">youtube.force-ssl</span> <span class="scope">youtube.readonly</span> <span class="scope">yt-analytics.readonly</span> (full <span class="scope">https://www.googleapis.com/auth/…</span> scopes).</p>
+<p class="limit"><strong>Current limitation:</strong> retention and other Analytics API reports only appear for channels connected (or reconnected) after the analytics permission was added. If retention is empty, disconnect and reconnect the channel in the dashboard to grant it.</p>
+<p>Disconnect any time in the dashboard — the stored token is deleted and scheduled publishing for that channel stops. You can also revoke access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+</section>
+
+<section class="panel" id="instagram">
+<h2>How the Instagram integration works</h2>
+<p>Contentplanz uses Meta's Instagram Graph API via Facebook Login. When a user connects Instagram, Facebook shows its own consent screen. With the user's permission, Contentplanz can:</p>
+<ul>
+<li>List the Facebook Pages the user manages and find the Instagram professional account linked to a Page;</li>
+<li>Read the linked Instagram account's profile, media, and insights for the analytics pages;</li>
+<li>Publish photos, Reels, and carousels the user creates and schedules in Contentplanz;</li>
+<li>Read and reply to comments, and send comment-to-DM replies where the API allows, when automation is enabled.</li>
+</ul>
+<p>Permissions requested: <span class="scope">pages_show_list</span> <span class="scope">pages_read_engagement</span> <span class="scope">instagram_basic</span> <span class="scope">instagram_content_publish</span> <span class="scope">instagram_manage_comments</span> <span class="scope">instagram_manage_messages</span></p>
+<p class="limit"><strong>Requirement:</strong> Instagram publishing through the official API requires an Instagram Business or Creator account linked to a Facebook Page. Personal Instagram accounts cannot be connected, and some metrics (for example saves or profile visits) are not exposed by the API, so we show them as unavailable rather than estimating.</p>
+<p>Disconnect any time in the dashboard — the stored token is deleted and scheduled publishing for that account stops. You can also remove access in Facebook Settings under Business integrations / Apps and websites.</p>
+</section>
+
+<section class="panel" id="threads">
+<h2>How the Threads integration works</h2>
+<p>Contentplanz uses the official Threads API. When a user connects Threads, Threads shows its own consent screen. With the user's permission, Contentplanz can:</p>
+<ul>
+<li>Read basic profile information to show which account is connected;</li>
+<li>Publish posts the user creates and schedules in Contentplanz;</li>
+<li>Read and reply to replies on the user's own posts when automation is enabled;</li>
+<li>Read post and profile insights for the analytics pages.</li>
+</ul>
+<p>Permissions requested: <span class="scope">threads_basic</span> <span class="scope">threads_content_publish</span> <span class="scope">threads_manage_replies</span> <span class="scope">threads_manage_insights</span></p>
+<p class="limit"><strong>Current limitation:</strong> the Threads API does not offer direct messages, so Contentplanz cannot read or send Threads DMs, and comment-to-DM automation is not available on Threads. Insights are also limited to what the API returns.</p>
+<p>Disconnect any time in the dashboard — the stored token is deleted and scheduled publishing for that account stops. You can also revoke access in Threads settings under Account / Website permissions.</p>
+</section>
+
+<section id="faq">
+<h2 class="section-title">Frequently asked questions</h2>
+<div class="faq">
+<details><summary>How much does Contentplanz cost?</summary><p>Nothing right now. Contentplanz is free during beta, with access by invitation. A paid Pro plan is planned but not available yet; pricing will be published here before anything is charged, and beta users will be told in advance.</p></details>
+<details><summary>How do I get started? Is there a demo account?</summary><p>There is no public demo account. If you already have an invitation, <a href="/dashboard">sign in to the dashboard</a>. Otherwise email <a href="mailto:ferrydwn25@gmail.com?subject=Contentplanz%20access%20request">ferrydwn25@gmail.com</a> to request access and tell us which platforms and brands you manage.</p></details>
+<details><summary>Which accounts can I connect?</summary><p>TikTok, YouTube channels, Instagram Business/Creator accounts linked to a Facebook Page, and Threads — only accounts you own or are authorized to manage. Each connection goes through that platform's own consent screen, and the exact permissions are listed in the integration sections above.</p></details>
+<details><summary>Will Contentplanz post without my approval?</summary><p>No. Nothing is published unless you created it, scheduled it, and marked it ready in Contentplanz. Comment automation rules also stay off until you turn them on.</p></details>
+<details><summary>Why did my TikTok post publish as private?</summary><p>Public TikTok publishing is pending TikTok's Content Posting API audit. Until it is approved, TikTok restricts unaudited clients to private-only posts. See the TikTok integration section above.</p></details>
+<details><summary>How do I disconnect an account or delete my data?</summary><p>Disconnect any platform account in the dashboard at any time; that deletes the stored access token immediately. To delete your Contentplanz account and data entirely, follow the <a href="/data-deletion">Data Deletion Request</a> page.</p></details>
+</div>
+</section>
+
+<section class="cta" id="get-started">
 <h2>Your next month of content, already scheduled.</h2>
-<p>Connect your accounts and put every brand on one calendar.</p>
+<p>Free during beta, by invitation. Sign in if you are already invited, or request access by email.</p>
 <a class="btn-blue" href="/dashboard">Sign in to the dashboard</a>
+<a class="btn-secondary" href="mailto:ferrydwn25@gmail.com?subject=Contentplanz%20access%20request">Request access</a>
 </section>
 
 <h2>Who operates Contentplanz</h2>
 <p>Contentplanz is operated by Ferry Dwi Nurrochman (FullCircle Digital), Indonesia. Questions about the service or your data: <a href="mailto:ferrydwn25@gmail.com">ferrydwn25@gmail.com</a>.</p>
 </main>
 <footer>Contentplanz by Ferry Dwi Nurrochman (FullCircle Digital), Indonesia ·
-<a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> ·
+<a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/data-deletion">Data Deletion</a> ·
 <a href="/dashboard">Sign in</a> · Contact: ferrydwn25@gmail.com</footer>
 </body>
 </html>

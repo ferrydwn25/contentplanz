@@ -200,6 +200,43 @@
                     <p id="cal-empty-text" class="text-xs text-gray-500 mt-1">Belum ada post terjadwal di bulan ini.</p>
                     <button type="button" onclick="openNewComposerPost()" class="apple-btn mt-4 px-5 py-2.5 text-xs">+ Buat Post</button>
                 </div>
+                <p class="text-[11px] text-gray-400">Seret chip untuk pindah tanggal · klik chip untuk detail/edit · klik tanggal kosong untuk buat post. Di HP, pindah tanggal lewat popup chip (field Tanggal lalu Simpan).</p>
+            </div>
+
+            <!-- MODAL DETAIL/EDIT POST KALENDER (Notion-style, 2 Jan 2027):
+                 dibuka klik chip di renderCalendar() (js/calendar.js).
+                 Simpan = save_composer_post payload lengkap dari baris
+                 state.contents; Buka di Composer = edit lengkap di sana. -->
+            <div id="cal-post-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 px-4" onclick="if (event.target === this) closeCalPostModal()">
+                <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-5 max-h-[90dvh] overflow-y-auto">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <h3 class="text-base font-extrabold text-gray-900">Detail post</h3>
+                            <span id="cal-modal-status-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-gray-100 text-gray-600"></span>
+                        </div>
+                        <button type="button" onclick="closeCalPostModal()" class="text-gray-400 hover:text-gray-700 text-xl leading-none px-1 cursor-pointer" aria-label="Tutup">×</button>
+                    </div>
+                    <img id="cal-modal-thumb" alt="" class="w-full h-40 object-cover rounded-xl mt-3 hidden">
+                    <div class="space-y-3 mt-4">
+                        <div><label class="apple-label" for="cal-modal-title">Judul / Hook</label><input type="text" id="cal-modal-title" class="apple-input font-bold" placeholder="Tulis hook utama..."></div>
+                        <div><label class="apple-label" for="cal-modal-caption">Caption / Script</label><textarea id="cal-modal-caption" rows="3" class="apple-input text-sm" placeholder="Tulis caption atau naskah..."></textarea></div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="apple-label" for="cal-modal-date">Tanggal</label><input type="date" id="cal-modal-date" class="apple-input text-xs font-bold"></div>
+                            <div><label class="apple-label" for="cal-modal-time">Jam</label><input type="time" id="cal-modal-time" class="apple-input text-xs font-bold"></div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="apple-label" for="cal-modal-status">Status</label><select id="cal-modal-status" class="apple-input text-xs font-bold"></select></div>
+                            <div><label class="apple-label" for="cal-modal-platform">Platform</label><select id="cal-modal-platform" class="apple-input text-xs font-bold"></select></div>
+                        </div>
+                        <div><label class="apple-label" for="cal-modal-brand">Brand</label><select id="cal-modal-brand" class="apple-input text-xs font-bold"></select></div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 mt-5">
+                        <button type="button" onclick="deleteCalModalPost()" class="px-4 py-2.5 bg-white border border-red-300 text-red-600 hover:bg-red-50 rounded-xl text-xs font-bold cursor-pointer">Hapus</button>
+                        <div class="flex-1"></div>
+                        <button type="button" onclick="openCalModalInComposer()" class="apple-btn-secondary px-4 py-2.5 text-xs">Buka di Composer</button>
+                        <button type="button" id="cal-modal-save" onclick="saveCalPostModal()" class="apple-btn px-5 py-2.5 text-xs">Simpan</button>
+                    </div>
+                </div>
             </div>
 
             <!-- 2. VIEW: FEEDS & GRID PREVIEW -->
@@ -392,11 +429,12 @@
                             </div>
                             <div>
                                 <label class="apple-label">Status (Pilih Ready untuk Auto-Publish)</label>
-                                <select id="comp-status" class="apple-input text-xs font-bold">
+                                <select id="comp-status" onchange="renderComposerChecks()" class="apple-input text-xs font-bold">
                                     <option value="Idea">Idea</option>
                                     <option value="Draft">Draft</option>
                                     <option value="Planned">Planned</option>
                                     <option value="Production">Production</option>
+                                    <option value="Needs Approval">Needs Approval (tidak auto-publish)</option>
                                     <option value="Ready" selected>Ready (Auto-Publish Cron)</option>
                                     <option value="Published">Published</option>
                                 </select>
@@ -405,6 +443,25 @@
 
                         <div><label class="apple-label">Judul / Hook</label><input type="text" id="comp-title" oninput="updateLivePreview()" class="apple-input font-bold" placeholder="Tulis hook utama..."></div>
                         <div><label class="apple-label">Caption / Script</label><textarea id="comp-caption" rows="4" oninput="updateLivePreview()" class="apple-input text-sm" placeholder="Tulis caption atau naskah..."></textarea></div>
+                        <div id="comp-brand-kit" class="bg-gray-50 border border-gray-100 rounded-2xl p-3 space-y-0.5"></div>
+                        <div class="bg-gray-50 border border-gray-100 rounded-2xl p-3 space-y-2">
+                            <p class="text-[11px] font-bold text-gray-500">Template caption/hashtag per brand <span class="font-normal text-gray-400">(tersimpan di browser ini)</span></p>
+                            <div class="flex flex-wrap gap-1.5">
+                                <select id="comp-template-select" class="apple-input text-xs flex-1" style="min-width:160px"><option value="">Template caption brand ini…</option></select>
+                                <button type="button" onclick="applyCaptionTemplate()" class="apple-btn-secondary px-3 py-2 text-[11px]">Pakai</button>
+                                <button type="button" onclick="deleteCaptionTemplate()" class="apple-btn-secondary px-3 py-2 text-[11px]">Hapus</button>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">
+                                <input type="text" id="comp-template-name" class="apple-input text-xs flex-1" style="min-width:160px" placeholder="Nama template untuk caption saat ini…">
+                                <button type="button" onclick="saveCaptionTemplate()" class="apple-btn-secondary px-3 py-2 text-[11px]">Simpan caption jadi template</button>
+                            </div>
+                        </div>
+                        <div id="comp-checks" class="bg-gray-50 border border-gray-100 rounded-2xl p-3 space-y-0.5"></div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-[11px] font-bold text-gray-500 mr-1">Repurpose jadi Draft:</span>
+                            <button type="button" onclick="repurposeComposer('Threads')" class="apple-btn-secondary px-3 py-2 text-[11px]">Versi Threads (≤500)</button>
+                            <button type="button" onclick="repurposeComposer('YouTube')" class="apple-btn-secondary px-3 py-2 text-[11px]">Versi YT Shorts</button>
+                        </div>
 
 <!-- =================== BAGIAN 3: IMPROVE WRITING (COMPOSE) =============== -->
 <!-- Tempel tepat SETELAH baris <textarea id="comp-caption" ...></textarea></div>
@@ -877,9 +934,23 @@
                         <h2 id="an-page-title" class="text-3xl md:text-4xl font-extrabold text-gray-900 tracking-tight">Semua platform</h2>
                         <p id="an-page-sub" class="text-sm text-gray-500 mt-1">Performa konten dari API akun terhubung.</p>
                     </div>
-                    <button type="button" onclick="fetchLiveAnalytics(true)" id="btn-sync-analytics" class="bg-gray-900 hover:bg-black text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                        <i class="ph ph-arrows-clockwise"></i> Sinkronkan
-                    </button>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="copyAnalyticsSummary()" class="apple-btn-secondary px-4 py-2.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer"><i class="ph ph-copy"></i> Salin ringkasan</button>
+                        <button type="button" onclick="printAnalyticsReport()" class="apple-btn-secondary px-4 py-2.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer"><i class="ph ph-file-pdf"></i> Unduh Laporan PDF</button>
+                        <button type="button" onclick="fetchLiveAnalytics(true)" id="btn-sync-analytics" class="bg-gray-900 hover:bg-black text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                            <i class="ph ph-arrows-clockwise"></i> Sinkronkan
+                        </button>
+                    </div>
+                    <style>
+                        @media print {
+                            #sidebar, #app-header, #app-toast, #oauth-banner, #drawer-overlay { display: none !important; }
+                            body, main { height: auto !important; overflow: visible !important; }
+                            .view-section { display: none !important; }
+                            #view-analytics { display: block !important; max-width: none !important; }
+                            #view-analytics button, #view-analytics input, #view-analytics select, #view-analytics .an-segmented { display: none !important; }
+                            #view-analytics .apple-card, #view-analytics .an-card { break-inside: avoid; box-shadow: none !important; }
+                        }
+                    </style>
                 </div>
 
                 <!-- SUB-PAGE ANALITIK PER PLATFORM (2026-11-28): tab di dalam
@@ -1101,6 +1172,21 @@
                         <i class="ph ph-spinner animate-spin text-3xl text-blue-600 mb-2"></i>
                         <p class="text-sm font-bold text-gray-800">Mengunggah ke Google Drive...</p>
                     </div>
+                </div>
+                <div class="apple-card p-4 space-y-2">
+                    <div class="flex flex-wrap gap-2">
+                        <input type="search" id="assets-search" oninput="renderAssetsGallery()" class="apple-input text-xs flex-1" style="min-width:180px" placeholder="Cari nama file / tag / brand…">
+                        <select id="assets-brand-filter" onchange="renderAssetsGallery()" class="apple-input text-xs font-bold" style="width:auto"><option value="ALL">Semua brand</option></select>
+                        <select id="assets-type-filter" onchange="renderAssetsGallery()" class="apple-input text-xs font-bold" style="width:auto">
+                            <option value="ALL">Semua jenis</option><option value="Gambar">Gambar</option><option value="Video">Video</option>
+                        </select>
+                        <select id="assets-source-filter" onchange="renderAssetsGallery()" class="apple-input text-xs font-bold" style="width:auto">
+                            <option value="library">Perpustakaan</option>
+                            <option value="used">Arsip terpakai (dari post)</option>
+                            <option value="all">Semua sumber</option>
+                        </select>
+                    </div>
+                    <p id="assets-filter-note" class="text-[11px] text-gray-400"></p>
                 </div>
                 <div id="assets-gallery-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"></div>
             </div>

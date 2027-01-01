@@ -392,7 +392,7 @@
          * - scheduleLabel: 'Belum dijadwalkan' bila belum ada tanggal.
          * state.contents tetap mentah (yang dipakai simpan/edit/hapus);
          * normalisasi hanya untuk TAMPILAN, lewat getNormalizedContents(). */
-        const POST_STATUSES = ['Idea', 'Draft', 'Planned', 'Production', 'Ready', 'Published'];
+        const POST_STATUSES = ['Idea', 'Draft', 'Planned', 'Production', 'Needs Approval', 'Ready', 'Published'];
         function isExamplePost(c) {
             const desc = String((c && (c.content_description || c.description)) || '');
             return desc.indexOf('Data contoh dari setup awal') !== -1;

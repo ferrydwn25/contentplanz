@@ -43,6 +43,9 @@
         .cal-event-ready { border-left-color: #10B981; background: #ECFDF5; color: #065F46; }
         .cal-event-idea { border-left-color: #9CA3AF; background: #F9FAFB; color: #4B5563; }
         .cal-event-published { border-left-color: #8B5CF6; background: #F5F3FF; color: #5B21B6; }
+        /* Needs Approval: amber (menunggu persetujuan) — sebelum aturan
+           platform di bawah supaya border kiri tetap warna platform. */
+        .cal-event-approval { border-left-color: #F59E0B; background: #FFFBEB; color: #92400E; }
         /* Kalender: warna per platform (2026-11-28) — diletakkan SETELAH
          * aturan status di atas supaya border kiri platform menang atas
          * border kiri status (spesifisitas sama, aturan terakhir menang).
@@ -60,6 +63,21 @@
         .cal-plat-tiktok .cal-dot { background: #00C2D1; }
         .cal-plat-instagram .cal-dot { background: #E1306C; }
         .cal-plat-threads .cal-dot { background: #111827; }
+        /* Kalender Notion-style (2 Jan 2027): drag chip antar tanggal,
+           klik sel kosong buat post, tombol + per sel. */
+        .cal-cell[data-date] { cursor: pointer; }
+        .cal-event[draggable="true"] { cursor: grab; }
+        .cal-event[draggable="true"]:active { cursor: grabbing; }
+        .cal-event.cal-dragging { opacity: 0.45; }
+        .cal-cell.cal-drop-target { background: #EFF6FF; box-shadow: inset 0 0 0 2px #007AFF; }
+        .cal-add-btn { flex: none; width: 20px; height: 20px; border-radius: 6px; font-size: 14px; line-height: 1; font-weight: 700; color: #6B7280; background: transparent; border: none; cursor: pointer; opacity: 0; transition: 0.15s; }
+        .cal-cell:hover .cal-add-btn, .cal-add-btn:focus-visible { opacity: 1; }
+        .cal-add-btn:hover { background: #EFF6FF; color: #007AFF; }
+        @media (hover: none) {
+            /* HP: tidak ada hover — tombol + selalu terlihat samar,
+               pindah tanggal lewat popup (field Tanggal + Simpan). */
+            .cal-add-btn { opacity: 0.55; }
+        }
         @media (max-width: 640px) {
             .cal-cell { min-height: 62px; padding: 3px; }
             .cal-event { font-size: 10px; padding: 2px 4px; margin-bottom: 2px; }

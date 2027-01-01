@@ -11,7 +11,15 @@
              * scheduled_date Sheet yang sebenarnya, dan post tanpa tanggal
              * tampil sebagai 'Belum dijadwalkan' (sebelumnya tampil
              * harfiah 'undefined'). Post contoh diberi badge 'Contoh'. */
-            const list = getNormalizedContents().filter(c => c.content_status !== 'Published');
+            const list = getNormalizedContents().filter(c => c.content_status !== 'Published').map(c => {
+                /* Needs Approval (2 Jan 2027): core.js normalizePost belum
+                 * mengenal status ini (di luar daftar file tugas ini) dan
+                 * memetakannya ke Draft; status mentah dari state.contents
+                 * menang supaya badge antrean jujur. */
+                const raw = (state.contents || []).find(x => String(x.content_id) === String(c.content_id));
+                return raw && String(raw.content_status || '').trim() === 'Needs Approval'
+                    ? Object.assign({}, c, { content_status: 'Needs Approval' }) : c;
+            });
             container.innerHTML = list.length === 0 ? `<p class="text-xs text-gray-400 text-center py-6">Antrean kosong.</p>` : '';
             list.forEach(c => {
                 container.innerHTML += `
@@ -19,7 +27,7 @@
                         <div onclick="editPostInComposer('${c.content_id}')" class="flex-1 min-w-0 cursor-pointer">
                             <div class="flex justify-between text-[10px] font-bold text-gray-400 mb-1"><span>${esc(c.platform)}${isSampleContent(c) ? ' <span class="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">Contoh</span>' : ''}</span><span>${esc(c.scheduleLabel)}</span></div>
                             <p class="text-xs font-bold text-gray-900 line-clamp-2">${esc(c.content_title)}</p>
-                            <div class="flex gap-1 mt-1.5"><span class="text-[9px] font-bold ${c.content_status === 'Ready' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'} px-1.5 py-0.5 rounded-full">${esc(c.content_status)}</span>${c.isExample ? '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">Contoh</span>' : ''}</div>
+                            <div class="flex gap-1 mt-1.5"><span class="text-[9px] font-bold ${c.content_status === 'Ready' ? 'bg-green-100 text-green-700' : c.content_status === 'Needs Approval' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'} px-1.5 py-0.5 rounded-full">${esc(c.content_status)}</span>${c.isExample ? '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full">Contoh</span>' : ''}</div>
                         </div>
                         <button type="button" onclick="deletePostById('${c.content_id}')" class="text-gray-400 hover:text-red-600 p-1 cursor-pointer" title="Hapus post"><i class="ph ph-trash text-sm"></i></button>
                     </div>
@@ -119,7 +127,9 @@
             /* Grup A: status form = status Sheet yang sebenarnya (normalisasi
              * core.js; kosong -> 'Draft'). Sebelumnya fallback 'Ready'
              * membuat post Draft/Idea tampak Ready begitu dibuka di form. */
-            document.getElementById('comp-status').value = normalizePost(c).content_status;
+            document.getElementById('comp-status').value =
+                String(c.content_status || '').trim() === 'Needs Approval'
+                    ? 'Needs Approval' : normalizePost(c).content_status;
             document.getElementById('comp-title').value = c.content_title || "";
             document.getElementById('comp-caption').value = c.caption || "";
             document.getElementById('comp-thumb-url').value = c.thumbnail_url || "";
@@ -198,6 +208,7 @@
         let tiktokPendingPrivacy = "";
         let tiktokPendingConnId = "";
         let composerVideoDurationSec = null;
+        let composerVideoMeta = null; /* {width,height,size} file lokal terpilih, null bila tak diketahui */
         let composerActionInFlight = false;
         const TIKTOK_PRIVACY_LABELS = {
             PUBLIC_TO_EVERYONE: "Everyone (Semua orang)",
@@ -610,6 +621,7 @@
                 video.preload = 'metadata';
                 video.onloadedmetadata = () => {
                     clearTimeout(timer);
+                    composerVideoMeta = { width: video.videoWidth || null, height: video.videoHeight || null, size: file.size || null };
                     done(Number.isFinite(video.duration) && video.duration > 0
                         ? video.duration : null);
                 };
@@ -619,6 +631,9 @@
         }
 
         function updateLivePreview() {
+            renderComposerChecks();
+            renderComposerBrandKit();
+            renderCaptionTemplates();
             /* Multi-channel YouTube (8 Des 2026): segarkan dropdown
              * channel setiap kali pratinjau diperbarui (brand/platform
              * bisa berubah) — pilihan yang sudah ada dipertahankan. */
@@ -796,6 +811,12 @@
              * sudah didisable panel; ini pagar kedua). */
             const tiktokError = validateTikTokComposer();
             if (tiktokError) return showToast(tiktokError, true);
+            /* Validasi teknis: hard-limit platform memblokir simpan
+             * Ready (Draft/Needs Approval tetap boleh disimpan). */
+            if (payload.content_status === 'Ready') {
+                const hard = composerValidationChecks().filter(x => x.level === 'error');
+                if (hard.length) return showToast('Belum bisa Ready: ' + hard[0].label + ' Perbaiki, atau simpan sebagai Draft.', true);
+            }
             composerActionInFlight = true;
 
             const btn = document.getElementById(autoQueue ? 'btn-save-queue' : 'btn-save-manual');
@@ -882,6 +903,16 @@
             const contentId = document.getElementById('comp-id').value;
             if (!contentId) return showToast("Simpan postingan dulu (Simpan Jadwal Ini), lalu tekan Terbitkan Sekarang.", true);
             const platform = document.getElementById('comp-platform').value;
+            /* Needs Approval TIDAK pernah terbit dari composer: ubah
+             * status ke Ready dulu setelah disetujui. Dispatcher cron
+             * juga hanya mengambil Ready/Retry (publish.js). */
+            const rawSaved = (state.contents || []).find(c => String(c.content_id) === String(contentId));
+            if (document.getElementById('comp-status').value === 'Needs Approval' ||
+                (rawSaved && String(rawSaved.content_status || '').trim() === 'Needs Approval')) {
+                return showToast('Post ini masih Needs Approval - setujui dulu dengan mengubah status ke Ready, baru terbitkan.', true);
+            }
+            const hardPub = composerValidationChecks().filter(x => x.level === 'error');
+            if (hardPub.length) return showToast('Belum bisa terbit: ' + hardPub[0].label, true);
             /* Idempotensi: kirim platform_post_id + publish_attempts yang
              * tersimpan supaya klik kedua tidak menerbitkan duplikat. */
             const savedPost = getNormalizedContents().find(c => String(c.content_id) === String(contentId)) || {};
@@ -1144,7 +1175,9 @@
                 /* Video aset/link: durasi tidak diketahui, jangan
                  * pakai durasi file sebelumnya. */
                 composerVideoDurationSec = null;
+                composerVideoMeta = null;
                 onTikTokOptionsChange();
+                renderComposerChecks();
             }
         }
 
@@ -1649,4 +1682,227 @@
                 if (typeof updateLivePreview === 'function') updateLivePreview();
                 showToast('Link gambar dipakai sebagai media/thumbnail.');
             }
+        }
+
+        /* ============================================================
+         * FITUR PRODUK CLIENT-SIDE (2 Jan 2027, tanpa migrasi DB):
+         * validasi teknis per platform, repurpose sekali klik,
+         * template caption/hashtag per brand (localStorage), dan
+         * ringkasan brand kit di composer.
+         * Status 'Needs Approval': content_status teks bebas di DB
+         * (tanpa CHECK), dispatcher/worker hanya mengklaim
+         * Ready/Retry/Uploading-basi (api-worker publish.js
+         * decideClaim + filter in.(Ready,Retry)), jadi post Needs
+         * Approval tidak pernah auto-publish. Terbitkan Sekarang
+         * juga diblokir di publishNowFromComposer.
+         * ============================================================ */
+        const COMPOSER_PLATFORM_LIMITS = {
+            Threads:   { caption: 500,  label: 'Threads' },
+            TikTok:    { caption: 2200, label: 'TikTok' },
+            Instagram: { caption: 2200, label: 'Instagram' },
+            YouTube:   { title: 100, caption: 5000, label: 'YouTube' }
+        };
+
+        function composerValidationChecks() {
+            const platform = (document.getElementById('comp-platform') || {}).value || '';
+            const title = ((document.getElementById('comp-title') || {}).value || '').trim();
+            const caption = (document.getElementById('comp-caption') || {}).value || '';
+            const lim = COMPOSER_PLATFORM_LIMITS[platform] || {};
+            const checks = [];
+            if (lim.title) checks.push(title.length > lim.title
+                ? { level: 'error', label: `Judul ${title.length}/${lim.title} karakter — melebihi batas ${lim.label}.` }
+                : { level: 'ok', label: `Judul ${title.length}/${lim.title} karakter.` });
+            if (lim.caption) checks.push(caption.length > lim.caption
+                ? { level: 'error', label: `${platform === 'YouTube' ? 'Deskripsi' : 'Caption'} ${caption.length}/${lim.caption} karakter — melebihi batas ${lim.label}.` }
+                : { level: 'ok', label: `${platform === 'YouTube' ? 'Deskripsi' : 'Caption'} ${caption.length}/${lim.caption} karakter.` });
+            const dur = composerVideoDurationSec;
+            if (dur) {
+                const d = Math.round(dur);
+                if (platform === 'YouTube' && dur > 180) checks.push({ level: 'warn', label: `Durasi video ${d} detik — di atas 3 menit tidak masuk Shorts, tayang sebagai video biasa.` });
+                else if (platform === 'Instagram' && dur > 180) checks.push({ level: 'warn', label: `Durasi video ${d} detik — Reels di atas 3 menit jangkauannya terbatas.` });
+                else if (platform === 'Threads' && dur > 300) checks.push({ level: 'warn', label: `Durasi video ${d} detik — melebihi batas video Threads 5 menit.` });
+                else checks.push({ level: 'ok', label: `Durasi video ${d} detik.` });
+            }
+            const meta = composerVideoMeta;
+            if (meta && meta.width && meta.height) {
+                const ratio = meta.width / meta.height;
+                const vertical = ['YouTube', 'TikTok', 'Instagram'].indexOf(platform) !== -1;
+                if (vertical && ratio > 0.75) checks.push({ level: 'warn', label: `Rasio video ${meta.width}x${meta.height} bukan vertikal 9:16 — ${lim.label || platform} akan memberi bar hitam/crop.` });
+                else checks.push({ level: 'ok', label: `Rasio video ${meta.width}x${meta.height}.` });
+            }
+            const size = meta && meta.size ? meta.size
+                : (typeof composerDirectVideoFile !== 'undefined' && composerDirectVideoFile ? composerDirectVideoFile.size : null);
+            if (size) {
+                const mb = size / (1024 * 1024);
+                checks.push(mb > 500
+                    ? { level: 'warn', label: `Ukuran file ${mb.toFixed(0)} MB — upload akan lama, pastikan koneksi stabil.` }
+                    : { level: 'ok', label: `Ukuran file ${mb.toFixed(1)} MB.` });
+            }
+            if (!dur && !meta) checks.push({ level: 'warn', label: 'Metadata video (durasi/rasio/ukuran) belum diketahui — pilih file lokal untuk memeriksanya; video dari aset/link tidak bisa dicek di browser.' });
+            const status = (document.getElementById('comp-status') || {}).value || '';
+            if (status === 'Needs Approval') checks.push({ level: 'warn', label: 'Status Needs Approval: post tidak akan auto-publish sampai diubah ke Ready.' });
+            return checks;
+        }
+
+        function renderComposerChecks() {
+            const box = document.getElementById('comp-checks');
+            if (!box) return;
+            const icon = { ok: '✓', warn: '⚠', error: '✕' };
+            const cls = { ok: 'text-green-700', warn: 'text-amber-700', error: 'text-red-700 font-bold' };
+            box.innerHTML = '<p class="text-[11px] font-bold text-gray-500 mb-1">Cek teknis platform</p>' +
+                composerValidationChecks().map(c =>
+                    `<p class="text-[11px] ${cls[c.level]}">${icon[c.level]} ${esc(c.label)}</p>`).join('');
+        }
+
+        /* ---- Repurpose sekali klik: Draft baru, tanpa publish ---- */
+        function splitCaptionChunks_(text, max) {
+            const chunks = [];
+            let rest = String(text || '').trim();
+            while (rest.length > max) {
+                let cut = rest.lastIndexOf('\n', max);
+                if (cut < max * 0.5) cut = rest.lastIndexOf(' ', max);
+                if (cut < max * 0.5) cut = max;
+                chunks.push(rest.slice(0, cut).trim());
+                rest = rest.slice(cut).trim();
+            }
+            if (rest) chunks.push(rest);
+            return chunks.length ? chunks : [''];
+        }
+        function truncateWords_(text, max) {
+            const t = String(text || '').trim();
+            if (t.length <= max) return t;
+            const cut = t.lastIndexOf(' ', max - 1);
+            return (cut > max * 0.5 ? t.slice(0, cut) : t.slice(0, max - 1)).trim() + '…';
+        }
+
+        async function repurposeComposer(target) {
+            const brand = document.getElementById('comp-brand').value;
+            const title = document.getElementById('comp-title').value.trim();
+            const caption = document.getElementById('comp-caption').value.trim();
+            if (!brand) return showToast('Pilih brand dulu!', true);
+            if (!title && !caption) return showToast('Isi judul/caption dulu untuk di-repurpose.', true);
+            const base = {
+                brand_name: brand,
+                content_pillar: document.getElementById('comp-pillar').value,
+                content_status: 'Draft',
+                thumbnail_url: document.getElementById('comp-thumb-url').value,
+                video_url: selectedComposerVideoUrl(),
+                scheduled_date: document.getElementById('comp-date').value,
+                scheduled_time: cleanTimeStr(document.getElementById('comp-time').value, '')
+            };
+            const payloads = [];
+            if (target === 'Threads') {
+                const full = [title, caption].filter(Boolean).join('\n\n');
+                const chunks = splitCaptionChunks_(full, 500);
+                chunks.forEach((chunk, i) => payloads.push(Object.assign({}, base, {
+                    platform: 'Threads',
+                    content_title: truncateWords_(title || chunk, 80) + (chunks.length > 1 ? ` (${i + 1}/${chunks.length})` : ''),
+                    caption: chunk
+                })));
+            } else if (target === 'YouTube') {
+                let ytTitle = truncateWords_(title || caption.split('\n')[0], 100);
+                if (!/#shorts/i.test(ytTitle) && ytTitle.length + 8 <= 100) ytTitle += ' #Shorts';
+                payloads.push(Object.assign({}, base, {
+                    platform: 'YouTube',
+                    content_title: ytTitle,
+                    caption: truncateWords_(caption, 5000),
+                    youtube_privacy: 'private',
+                    made_for_kids: document.getElementById('comp-made-for-kids').checked
+                }));
+            } else return;
+            let ok = 0;
+            for (const payload of payloads) {
+                const res = await apiPost('save_composer_post', { payload, autoQueue: false });
+                if (res && res.success) ok++;
+                else { showToast('Repurpose gagal: ' + ((res && res.error) || 'error'), true); break; }
+            }
+            if (ok) {
+                showToast(`Repurpose ${target}: ${ok} post Draft dibuat (belum diterbitkan). Cek di antrean.`);
+                await bootstrapApp();
+                renderComposerQueue();
+            }
+        }
+
+        /* ---- Template caption/hashtag per brand (localStorage) ---- */
+        const CAPTION_TPL_KEY = 'contentplanz.captionTemplates.v1';
+        let captionTplBrandRendered = null;
+        function loadCaptionTemplates_() {
+            try { return JSON.parse(localStorage.getItem(CAPTION_TPL_KEY) || '{}') || {}; }
+            catch (e) { return {}; }
+        }
+        function saveCaptionTemplates_(all) {
+            try { localStorage.setItem(CAPTION_TPL_KEY, JSON.stringify(all)); } catch (e) { /* storage penuh/diblokir */ }
+        }
+        function renderCaptionTemplates(force) {
+            const sel = document.getElementById('comp-template-select');
+            if (!sel) return;
+            const brand = (document.getElementById('comp-brand') || {}).value || '';
+            if (!force && captionTplBrandRendered === brand) return;
+            captionTplBrandRendered = brand;
+            const list = loadCaptionTemplates_()[brand] || [];
+            sel.innerHTML = '<option value="">Template caption brand ini…</option>' +
+                list.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
+        }
+        function applyCaptionTemplate() {
+            const sel = document.getElementById('comp-template-select');
+            const brand = document.getElementById('comp-brand').value;
+            const tpl = (loadCaptionTemplates_()[brand] || [])[Number(sel && sel.value)];
+            if (!tpl) return showToast('Pilih template dulu.', true);
+            const cap = document.getElementById('comp-caption');
+            cap.value = cap.value.trim() ? cap.value.replace(/\s+$/, '') + '\n\n' + tpl.text : tpl.text;
+            updateLivePreview();
+            showToast(`Template "${tpl.name}" ditambahkan ke caption.`);
+        }
+        function saveCaptionTemplate() {
+            const brand = document.getElementById('comp-brand').value;
+            const name = (document.getElementById('comp-template-name').value || '').trim();
+            const text = document.getElementById('comp-caption').value.trim();
+            if (!brand) return showToast('Pilih brand dulu!', true);
+            if (!name) return showToast('Beri nama template dulu.', true);
+            if (!text) return showToast('Caption kosong — tidak ada yang disimpan.', true);
+            const all = loadCaptionTemplates_();
+            all[brand] = (all[brand] || []).filter(t => t.name !== name);
+            all[brand].push({ name, text });
+            saveCaptionTemplates_(all);
+            document.getElementById('comp-template-name').value = '';
+            renderCaptionTemplates(true);
+            showToast(`Template "${name}" disimpan untuk brand ${brand} (di browser ini).`);
+        }
+        function deleteCaptionTemplate() {
+            const sel = document.getElementById('comp-template-select');
+            const brand = document.getElementById('comp-brand').value;
+            const all = loadCaptionTemplates_();
+            const list = all[brand] || [];
+            const tpl = list[Number(sel && sel.value)];
+            if (!tpl) return showToast('Pilih template yang mau dihapus.', true);
+            all[brand] = list.filter(t => t.name !== tpl.name);
+            saveCaptionTemplates_(all);
+            renderCaptionTemplates(true);
+            showToast(`Template "${tpl.name}" dihapus.`);
+        }
+
+        /* ---- Ringkasan brand kit/voice di composer ----
+         * Planz AI (ai_caption/generate_ai_content) membaca
+         * brand_context yang sama di server (api-worker ai.js
+         * getBrandContext: tone_of_voice, guidelines, niche,
+         * audiens, hook, learned_patterns), jadi ringkasan ini =
+         * konteks yang dipakai AI. */
+        let brandKitRendered = null;
+        function renderComposerBrandKit() {
+            const box = document.getElementById('comp-brand-kit');
+            if (!box) return;
+            const brand = (document.getElementById('comp-brand') || {}).value || '';
+            const b = (state.brands || []).find(x => x.brand_name === brand);
+            const sig = brand + '|' + (b ? [b.niche, b.tone_of_voice, b.mood, b.target_audience, b.guidelines, b.product_or_core_hook].join('|') : '');
+            if (brandKitRendered === sig) return;
+            brandKitRendered = sig;
+            if (!b) {
+                box.innerHTML = '<p class="text-[11px] text-gray-400">Brand kit belum diisi untuk brand ini — atur di Learning &amp; Brand DNA supaya Planz AI memakai voice brand.</p>';
+                return;
+            }
+            const row = (label, v) => v ? `<p class="text-[11px] text-gray-600"><strong>${label}:</strong> ${esc(truncateWords_(v, 140))}</p>` : '';
+            box.innerHTML = '<p class="text-[11px] font-bold text-gray-500 mb-1">Brand kit — dipakai Planz AI</p>' +
+                row('Niche', b.niche) + row('Voice', b.tone_of_voice) + row('Suasana', b.mood) +
+                row('Audiens', b.target_audience) + row('Panduan', b.guidelines) +
+                row('Hook', b.product_or_core_hook || b.hook_formulas);
         }

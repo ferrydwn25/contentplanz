@@ -1238,6 +1238,40 @@
                 ${heatAvg.map((row, di) => `<tr><td class="font-bold text-gray-500 pr-1">${dayNames[di]}</td>${row.map((v, si) => `<td title="${dayNames[di]} ${si * 3}.00–${si * 3 + 3}.00 WIB${v === null ? ': belum ada post' : ': rata-rata ' + anFmt(v) + ' views'}" class="rounded text-center py-1.5 font-bold" style="background:${v === null ? '#F9FAFB' : 'rgba(0,122,255,' + (0.12 + 0.78 * (v / heatMax)).toFixed(2) + ')'};color:${v !== null && v / heatMax > 0.55 ? '#fff' : '#6B7280'}">${v === null ? '·' : esc(anShort(v))}</td>`).join('')}</tr>`).join('')}
                 </table></div><p class="text-[11px] text-gray-400 mt-2">Rata-rata views konten yang terbit di slot itu (WIB), periode terpilih. Sel kosong = belum ada post di slot itu.</p>`;
 
+            /* Best Time per akun (2 Jan 2027): slot hari x 3 jam WIB
+             * dengan rata-rata views tertinggi per akun, dari topPosts
+             * periode terpilih yang sudah ditarik. Akun <3 post
+             * dilabeli data tipis, bukan rekomendasi pasti. */
+            const btByAcct = {};
+            cur.forEach(r => {
+                if (!r.date || !r.username) return;
+                const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', weekday: 'short', hour: '2-digit', hour12: false }).formatToParts(new Date(r.date));
+                const wd = parts.find(x => x.type === 'weekday').value;
+                const hour = parseInt(parts.find(x => x.type === 'hour').value) % 24;
+                const dayIdx = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(wd);
+                if (dayIdx < 0) return;
+                const key = anRowAccountKey(r);
+                const acct = btByAcct[key] || (btByAcct[key] = { platform: r.platform, username: r.username, brand: r.brand || r.brand_name || '', total: 0, slots: {} });
+                acct.total++;
+                const sk = dayIdx + '|' + Math.floor(hour / 3);
+                (acct.slots[sk] = acct.slots[sk] || []).push(anNum(r.views));
+            });
+            const btRows = Object.values(btByAcct).map(a => {
+                const best = Object.entries(a.slots).map(([k, v]) => {
+                    const [di, si] = k.split('|').map(Number);
+                    return { di, si, n: v.length, avg: Math.round(v.reduce((x, y) => x + y, 0) / v.length) };
+                }).sort((x, y) => y.avg - x.avg)[0];
+                return Object.assign({}, a, { best });
+            }).filter(a => a.best).sort((x, y) => y.best.avg - x.best.avg);
+            const bestTimeHtml = btRows.length ? btRows.map(a => `
+                <div class="an-rowline"><div class="flex-1 min-w-0">
+                    <p class="font-bold text-gray-900"><span class="an-dot" style="background:${AN_PLAT_COLOR[a.platform] || '#9CA3AF'}"></span>@${esc(String(a.username).replace(/^@/, ''))} <span class="text-xs text-gray-400 font-semibold">${esc(a.platform)}${a.brand ? ' · ' + esc(a.brand) : ''}</span></p>
+                    <p class="text-xs text-gray-400">dari ${a.total} post periode ini${a.total < 3 ? ' — data tipis, belum bisa jadi patokan' : ''}</p>
+                </div><div class="text-right"><p class="font-extrabold">${dayNames[a.best.di]} ${String(a.best.si * 3).padStart(2, '0')}.00–${String(a.best.si * 3 + 3).padStart(2, '0')}.00 WIB</p>
+                <p class="text-xs text-gray-400">rata-rata ${esc(anFmt(a.best.avg))} views (${a.best.n} post di slot itu)</p></div></div>`).join('')
+                : '<p class="text-xs text-gray-400 py-2">Belum ada post berakun di periode ini untuk menghitung jam terbaik per akun.</p>';
+            state._anBestTime = btRows;
+
             /* Kalender post: bulan akhir periode. */
             const calMonth = range.to.slice(0, 7);
             const firstDay = calMonth + '-01';
@@ -1496,7 +1530,8 @@
                     ${donut}
                 </div>
                 <div class="an-card">
-                    <h4 class="font-bold text-lg text-gray-900 mb-2">Rata-rata views per format</h4>
+                    <h4 class="font-bold text-lg text-gray-900 mb-2">Perbandingan format — rata-rata views</h4>
+                    ${(() => { const f = avgBy(cur, r => r.format || r.platform); if (f.length < 2) return ''; const top = f[0], low = f[f.length - 1]; const x = low.avg > 0 ? (top.avg / low.avg).toFixed(1).replace('.', ',') : null; return `<p class="text-sm text-gray-700 mb-2">Format terkuat periode ini: <strong>${esc(top.k)}</strong> (rata-rata ${esc(anFmt(top.avg))} views, ${top.n} post)${x ? ` — <strong>${x}x</strong> format terlemah ${esc(low.k)} (${esc(anFmt(low.avg))} views)` : ''}. Prioritaskan format ini di jadwal berikutnya.</p>`; })()}
                     ${barRows(avgBy(cur, r => r.format || r.platform), avgBy(prev, r => r.format || r.platform))}
                     <h4 class="font-bold text-lg text-gray-900 mt-6 mb-2">Rata-rata views per durasi</h4>
                     ${barRows(avgBy(cur, durBucket), avgBy(prev, durBucket))}
@@ -1508,6 +1543,11 @@
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div class="an-card"><h4 class="font-bold text-lg text-gray-900 mb-3">Jam tayang terbaik</h4>${heatHtml}</div>
                     <div class="an-card"><h4 class="font-bold text-lg text-gray-900 mb-3">Kalender post</h4>${calHtml}</div>
+                </div>
+                <div class="an-card">
+                    <h4 class="font-bold text-lg text-gray-900 mb-1">Best Time per akun</h4>
+                    <p class="text-[11px] text-gray-400 mb-2">Slot hari + 3 jam (WIB) dengan rata-rata views tertinggi untuk tiap akun, dari konten periode terpilih. Bukan janji performa — pola historis akun itu sendiri.</p>
+                    ${bestTimeHtml}
                 </div>
                 <div class="an-card">
                     <h4 class="font-bold text-lg text-gray-900 mb-1">${esc(metrics.find(m => m.key === active).label)} per hari vs pembanding</h4>
@@ -1531,4 +1571,60 @@
                     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false } }
                 });
             }
+        }
+
+        /* ============================================================
+         * LAPORAN (2 Jan 2027): Unduh PDF = window.print dengan
+         * print stylesheet di #view-analytics (dashboard.html),
+         * pengguna memilih "Simpan sebagai PDF". Salin ringkasan =
+         * teks shareable ke clipboard. TIDAK ada link publik —
+         * laporan tidak pernah diunggah ke mana pun dari sini.
+         * ============================================================ */
+        function anReportSummaryText() {
+            const per = state._anPeriod || {};
+            const range = per.range || anRange();
+            const cur = per.cur || [];
+            const prev = per.prev || [];
+            const views = anSum(cur, 'views'), eng = anSum(cur, 'engagement');
+            const er = views ? (eng / views * 100).toFixed(2).replace('.', ',') : '0';
+            const brand = state.activeBrand && state.activeBrand !== 'ALL' ? state.activeBrand : 'Semua brand';
+            const platform = anGetPlatform() === AN_ALL ? 'Semua platform' : anGetPlatform();
+            const lines = [
+                `Laporan ContentPlanz — ${brand} (${platform})`,
+                `Periode ${anFmtDay(range.from)} – ${anFmtDay(range.to)} (pembanding ${anFmtDay(range.prevFrom)} – ${anFmtDay(range.prevTo)})`,
+                `Post tayang: ${cur.length} (sebelumnya ${prev.length})`,
+                `Views: ${anFmt(views)} · Interaksi: ${anFmt(eng)} · Engagement rate: ${er}%`
+            ];
+            AN_PLATFORMS.forEach(pl => {
+                const rows = cur.filter(r => r.platform === pl);
+                if (rows.length) lines.push(`- ${pl}: ${rows.length} post, ${anFmt(anSum(rows, 'views'))} views`);
+            });
+            const top = cur.slice().sort((a, b) => anNum(b.views) - anNum(a.views))[0];
+            if (top) lines.push(`Konten teratas: "${top.title || '(tanpa judul)'}" (${top.platform}, ${anFmt(top.views)} views)`);
+            (state._anBestTime || []).slice(0, 5).forEach(a => {
+                const dn = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+                lines.push(`Best time @${String(a.username).replace(/^@/, '')} (${a.platform}): ${dn[a.best.di]} ${String(a.best.si * 3).padStart(2, '0')}.00–${String(a.best.si * 3 + 3).padStart(2, '0')}.00 WIB`);
+            });
+            lines.push('Views = seumur hidup konten yang terbit di periode (API platform), bukan views harian akun.');
+            return lines.join('\n');
+        }
+        async function copyAnalyticsSummary() {
+            const text = anReportSummaryText();
+            try {
+                await navigator.clipboard.writeText(text);
+                showToast('Ringkasan laporan tersalin — tempel ke WA/email/dokumen.');
+            } catch (e) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                let ok = false;
+                try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+                ta.remove();
+                showToast(ok ? 'Ringkasan laporan tersalin.' : 'Gagal menyalin otomatis — browser memblokir clipboard.', !ok);
+            }
+        }
+        function printAnalyticsReport() {
+            showToast('Membuka dialog cetak — pilih "Simpan sebagai PDF" untuk mengunduh laporan.');
+            window.print();
         }
