@@ -96,6 +96,7 @@
              * tidak tercentang, commercial OFF; creator_info
              * diambil ulang saat panel dirender. */
             resetTikTokOptions(null);
+            if (typeof resetBacksoundPanel === 'function') resetBacksoundPanel();
             document.getElementById('comp-status').value = "Ready";
             document.getElementById('comp-date').value = localDateStr(new Date());
             document.getElementById('comp-time').value = "19:00";
@@ -151,6 +152,7 @@
              * tanpa tiktok_options = panel kosong wajib pilih),
              * creator_info tetap diambil segar untuk brand/akun ini. */
             resetTikTokOptions(c.tiktok_options);
+            if (typeof resetBacksoundPanel === 'function') resetBacksoundPanel();
             tiktokRestoring = true;
             /* Grup A: tanggal/jam form = nilai Sheet yang sebenarnya. Post
              * tanpa tanggal -> form tanggal kosong (sebelumnya terisi
@@ -955,6 +957,40 @@
             }
             if (platform === "Instagram" && !payload.thumbnail_url && !payload.video_url) return showToast("Pilih gambar atau video dulu untuk Instagram!", true);
 
+            /* Backsound (2 Jan 2027): track terpilih + platform
+             * YouTube -> campur backsound ke file video di browser
+             * (js/backsound.js), lalu terbitkan file hasil mix lewat
+             * jalur direct yang sama. Mix gagal = publish berhenti
+             * dengan pesan jujur, TIDAK lanjut tanpa backsound. */
+            if (platform === "YouTube" && typeof composerHasBacksound === 'function' && composerHasBacksound()) {
+                const picked = selectedBacksound();
+                const volumePct = backsoundVolumePct();
+                const btnMix = document.getElementById('btn-publish-now');
+                const origMixText = btnMix ? btnMix.innerHTML : "";
+                composerActionInFlight = true;
+                if (btnMix) { btnMix.innerText = "Mencampur backsound..."; btnMix.disabled = true; }
+                try {
+                    const videoFile = await fetchComposerVideoFileForMix(payload);
+                    const trackBlob = await fetchBacksoundTrackBlob(picked);
+                    const mixed = await mixBacksoundIntoVideo(videoFile, trackBlob, volumePct, (text) => {
+                        setBacksoundStatus(text);
+                        setDirectUploadProgress({ text, pct: 0, uploaded: 0, total: videoFile.size });
+                    });
+                    setComposerDirectVideo(mixed);
+                    setBacksoundStatus(`Backsound "${picked.name}" tercampur ${volumePct}% — mengunggah ke YouTube...`);
+                    if (btnMix) { btnMix.innerHTML = origMixText; btnMix.disabled = false; }
+                    composerActionInFlight = false;
+                    await publishDirectYouTubeFromComposer(payload);
+                } catch (e) {
+                    composerActionInFlight = false;
+                    if (btnMix) { btnMix.innerHTML = origMixText; btnMix.disabled = false; }
+                    setDirectUploadProgress(null);
+                    setBacksoundStatus('');
+                    showToast("Backsound gagal dicampur, video TIDAK diterbitkan: " + (e && e.message ? e.message : String(e)), true);
+                }
+                return;
+            }
+
             /* Upload langsung YouTube (9 Des 2026): file lokal >100MB
              * diterbitkan lewat sesi resumable langsung ke YouTube
              * (bukan /api/publish — file tidak boleh lewat Vercel).
@@ -1016,6 +1052,7 @@
                 sel.innerHTML += `<option value="${esc(a.file_url)}">${esc(a.file_name)}</option>`;
             });
             populateComposerVideoDropdown();
+            if (typeof populateBacksoundDropdown === 'function') populateBacksoundDropdown();
         }
 
         /* Fondasi auto-publish YouTube (4 Des 2026) — picker video + metadata.
@@ -1278,9 +1315,16 @@
              * max_video_post_duration_sec panel TikTok. */
             composerVideoDurationSec = await probeComposerVideoDuration(file);
             onTikTokOptionsChange();
-            if (platformNow === "YouTube" && isDirectVideoFile_(file) && file.size > DIRECT_YT_LARGE_BYTES) {
+            /* Backsound (2 Jan 2027): video lokal platform YouTube
+             * dengan backsound terpilih juga direct-path berapa pun
+             * ukurannya, supaya byte-nya ada di browser untuk di-mix
+             * sebelum upload (bukan naik ke Drive dulu). */
+            const wantsBacksound = typeof composerHasBacksound === 'function' && composerHasBacksound();
+            if (platformNow === "YouTube" && isDirectVideoFile_(file) && (file.size > DIRECT_YT_LARGE_BYTES || wantsBacksound)) {
                 setComposerDirectVideo(file);
-                showToast("Video " + fmtDirectMB_(file.size) + " dipilih — akan diunggah langsung ke YouTube saat Terbitkan Sekarang (tidak lewat Drive, tidak lewat worker).");
+                showToast(wantsBacksound && file.size <= DIRECT_YT_LARGE_BYTES
+                    ? "Video dipilih — backsound akan dicampur di browser lalu diunggah langsung ke YouTube saat Terbitkan Sekarang."
+                    : "Video " + fmtDirectMB_(file.size) + " dipilih — akan diunggah langsung ke YouTube saat Terbitkan Sekarang (tidak lewat Drive, tidak lewat worker).");
                 if (input) input.value = '';
                 return;
             }

@@ -1080,6 +1080,10 @@ async function getFeedOrder(ctx, body) {
 const ALLOWED_MEDIA_MIME_TYPES = [
   "image/jpeg", "image/png", "image/webp", "image/gif",
   "video/mp4", "video/quicktime", "video/webm",
+  /* Backsound music composer (2 Jan 2027): track MP3/M4A/WAV/OGG
+     dari Audio Library/berlisensi disimpan sebagai aset Audio. */
+  "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav",
+  "audio/ogg", "audio/aac",
 ];
 /* Base64 lewat JSON hanya untuk file kecil (frontend: <= 3 MB).
    File besar memakai jalur upload langsung, bukan action ini. */
@@ -1209,7 +1213,8 @@ async function uploadAsset(ctx, body) {
     brand_name: brandName,
     file_name: String(fileName),
     file_url: fileUrl,
-    type: mimeType.startsWith("video") ? "Video" : "Image",
+    type: mimeType.startsWith("video") ? "Video"
+      : mimeType.startsWith("audio") ? "Audio" : "Image",
     uploaded_at: new Date().toISOString(),
   };
   try {

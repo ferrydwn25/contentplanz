@@ -523,6 +523,30 @@
                             <p class="text-[10px] text-gray-400 mt-1">Video diambil dari Perpustakaan Aset (file video di Google Drive). Visibilitas default Private supaya aman untuk uji pertama. Video lokal di atas 100 MB diunggah langsung dari browser ke YouTube saat Terbitkan Sekarang (tidak lewat Drive, tidak lewat worker) — pilih videonya di sini, simpan, lalu tekan Terbitkan Sekarang.</p>
                         </div>
 
+                        <!-- Backsound music (2 Jan 2027): track dicampur
+                             ke file video di browser sebelum upload
+                             (API YouTube tidak bisa menempelkan musik
+                             Audio Library). Volume default 15% di
+                             bawah VO. Hanya jalur Terbitkan Sekarang
+                             YouTube; publish terjadwal belum me-mix.
+                             Diatur js/backsound.js. -->
+                        <div class="border border-gray-200 rounded-2xl p-4 space-y-3 bg-gray-50/60">
+                            <div class="flex items-center gap-2">
+                                <i class="ph-fill ph-music-notes text-base text-gray-700"></i>
+                                <p class="text-xs font-extrabold text-gray-900">Backsound Music</p>
+                                <span class="text-[10px] font-bold text-gray-400">dicampur sebelum upload · Terbitkan Sekarang YouTube</span>
+                            </div>
+                            <select id="comp-backsound-select" onchange="selectBacksoundForComposer()" class="apple-input text-xs bg-white"><option value="">-- Tanpa backsound --</option><option value="__upload__">+ Unggah track MP3...</option></select>
+                            <input type="file" id="comp-backsound-input" accept="audio/*,.mp3,.m4a,.wav,.ogg" onchange="handleBacksoundPick(event)" class="hidden">
+                            <div class="flex items-center gap-3">
+                                <label class="apple-label mb-0 whitespace-nowrap" for="comp-backsound-volume">Volume backsound</label>
+                                <input type="range" id="comp-backsound-volume" min="0" max="100" step="1" value="15" oninput="onBacksoundVolumeInput()" class="flex-1 accent-black">
+                                <span id="comp-backsound-volume-label" class="text-xs font-extrabold text-gray-900 w-10 text-right">15%</span>
+                            </div>
+                            <p class="text-[10px] text-gray-400">Pakai track dari YouTube Audio Library / berlisensi (unduh MP3-nya dari Studio, lalu unggah di sini). Volume 15% = musik duduk di bawah suara video, fade in/out otomatis, track di-loop bila lebih pendek dari video. Publish terjadwal (cron) belum me-mix backsound.</p>
+                            <p class="text-[11px] font-bold text-gray-600" id="comp-backsound-status"></p>
+                        </div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div><label class="apple-label">Tanggal</label><input type="date" id="comp-date" class="apple-input text-xs"></div>
                             <div><label class="apple-label">Jam</label><input type="time" id="comp-time" value="19:00" class="apple-input text-xs"></div>
@@ -1162,7 +1186,7 @@
             <div id="view-assets" class="view-section hidden max-w-5xl mx-auto space-y-6">
                 <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900">Perpustakaan aset</h2>
                 <div class="apple-card p-8 border-2 border-dashed border-gray-300 hover:border-blue-500 transition text-center bg-white relative">
-                    <input type="file" id="drive-file-input" accept="image/*,video/*" onchange="handleDriveFileUpload(event)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    <input type="file" id="drive-file-input" accept="image/*,video/*,audio/*" onchange="handleDriveFileUpload(event)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
                     <div id="upload-idle-state">
                         <div class="w-12 h-12 bg-gray-100 text-gray-700 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl"><i class="ph ph-upload-simple"></i></div>
                         <h4 class="font-bold text-base text-gray-900">Tarik foto atau video ke sini atau klik untuk memilih</h4>
@@ -1374,6 +1398,7 @@
     <script src="/js/ideas.js" defer></script>
     <script src="/js/calendar.js" defer></script>
     <script src="/js/swipe.js" defer></script>
+    <script src="/js/backsound.js" defer></script>
     <script src="/js/composer.js" defer></script>
     <script src="/js/assets.js" defer></script>
     <script src="/js/settings.js" defer></script>

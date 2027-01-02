@@ -43,6 +43,10 @@
             const t = String((a && (a.type || a.mime_type)) || '').toLowerCase();
             return t.indexOf('video') !== -1 || /\.(mp4|mov|webm|mkv|m4v)$/i.test(String((a && a.file_name) || ''));
         }
+        function assetIsAudio(a) {
+            const t = String((a && (a.type || a.mime_type)) || '').toLowerCase();
+            return t.indexOf('audio') !== -1 || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(String((a && a.file_name) || ''));
+        }
         /* Arsip terpakai: thumbnail/video yang sudah nempel di post. */
         function usedMediaArchive() {
             const seen = {};
@@ -83,7 +87,7 @@
 
             const library = (state.assets || []).map(a => Object.assign({}, a, {
                 _brand: assetBrandOf(a), _tags: assetTagsOf(a.file_name),
-                _video: assetIsVideo(a), _used: false
+                _video: assetIsVideo(a), _audio: assetIsAudio(a), _used: false
             }));
             const used = usedMediaArchive().map(u => Object.assign({}, u, {
                 _brand: u.brand_name, _tags: assetTagsOf(u.file_name),
@@ -120,14 +124,16 @@
             }
             grid.innerHTML = list.map(a => `
                     <div class="apple-card overflow-hidden">
-                        ${a._video && !(a._used && a.thumb)
+                        ${a._audio
+                            ? `<div class="w-full aspect-square bg-gray-900 flex items-center justify-center"><i class="ph-fill ph-music-notes text-4xl text-white/80"></i></div>`
+                            : a._video && !(a._used && a.thumb)
                             ? `<div class="w-full aspect-square bg-gray-900 flex items-center justify-center"><i class="ph-fill ph-play-circle text-4xl text-white/80"></i></div>`
                             : `<img src="${esc(a._used && a.thumb ? a.thumb : a.file_url)}" alt="${esc(a.file_name)}" onerror="assetThumbFailed(this)" class="w-full aspect-square object-cover bg-gray-100">`}
                         <div class="p-3 space-y-2">
                             <p class="text-xs font-bold truncate" title="${esc(a.file_name)}">${esc(a.file_name)}</p>
                             <div class="flex flex-wrap gap-1">
                                 <span class="text-[9px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-full">${esc(a._brand)}</span>
-                                <span class="text-[9px] font-bold bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full">${a._video ? 'Video' : 'Gambar'}</span>
+                                <span class="text-[9px] font-bold bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full">${a._audio ? 'Audio' : a._video ? 'Video' : 'Gambar'}</span>
                                 ${a._used ? `<span class="text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">Terpakai${a.platform ? ' · ' + esc(a.platform) : ''}${a.status ? ' · ' + esc(a.status) : ''}</span>` : ''}
                                 ${a._tags.map(t => `<span class="text-[9px] font-bold bg-gray-50 text-gray-500 px-1.5 py-0.5 rounded-full">#${esc(t)}</span>`).join('')}
                             </div>
